@@ -10,6 +10,15 @@ import {
   SPELL_SCHOOLS,
   uid,
 } from '../engine/rules';
+import {
+  computeMulticlassPactMagic,
+  computeMulticlassSpellSlots,
+  getCharacterClasses,
+  getEffectiveCasterLevel,
+  getSpellAttackBonusForSpell,
+  getSpellcastingAbilityForSpell,
+  getSpellSaveDCForSpell,
+} from '../engine/multiclass';
 import { Modal } from './Modal';
 
 export function SpellsTab({
@@ -30,7 +39,8 @@ export function SpellsTab({
 
   const spellDC = getSpellSaveDC(character);
   const spellAtk = getSpellAttackBonus(character);
-  const spellMod = getAbilityMod(character.abilities[character.spellcasting.ability]);
+  const characterClasses = getCharacterClasses(character);
+  const effectiveCasterLevel = getEffectiveCasterLevel(characterClasses);
 
   const activeConcentrationSpell = character.spellcasting.spells.find(
     (s) => s.id === character.spellcasting.concentratingSpellId
@@ -337,6 +347,13 @@ export function SpellsTab({
                 <div className="divide-y divide-[var(--border)]">
                   {group.spells.map((sp) => {
                     const isConc = character.spellcasting.concentratingSpellId === sp.id;
+                    const spAbility = getSpellcastingAbilityForSpell(character, sp);
+                    const spMod = getAbilityMod(character.abilities[spAbility]);
+                    const spDC = getSpellSaveDCForSpell(character, sp);
+                    const spAtk = getSpellAttackBonusForSpell(character, sp);
+                    const hasClassOverride = Boolean(
+                      sp.sourceClass && spAbility !== character.spellcasting.ability
+                    );
                     return (
                       <div key={sp.id} className="py-3.5 space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -369,6 +386,8 @@ export function SpellsTab({
                               </span>
                               <span className="text-xs text-[var(--muted)]">
                                 {sp.school} · {sp.castingTime} · {sp.range} · {sp.duration}
+                                {sp.sourceClass ? ` · ${sp.sourceClass}` : ''}
+                                {hasClassOverride ? ` (${spAbility.toUpperCase()})` : ''}
                                 {sp.ritual ? ' · Ritual' : ''}
                                 {sp.concentration ? ' · Conc' : ''}
                               </span>
@@ -399,15 +418,15 @@ export function SpellsTab({
                             {sp.attackRoll && (
                               <button
                                 type="button"
-                                onClick={() => onRollCheck(`${sp.name} Attack`, spellAtk)}
+                                onClick={() => onRollCheck(`${sp.name} Attack`, spAtk)}
                                 className="px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--elevated)] hover:border-[var(--tertiary)] font-mono text-xs font-semibold text-[var(--tertiary)] tabular-nums inline-flex items-center gap-1"
                               >
-                                <Dices className="w-3 h-3" /> {formatMod(spellAtk)}
+                                <Dices className="w-3 h-3" /> {formatMod(spAtk)}
                               </button>
                             )}
                             {sp.saveAbility && (
                               <span className="px-2 py-1.5 font-mono text-xs text-[var(--muted)] tabular-nums">
-                                DC {spellDC} {sp.saveAbility.toUpperCase()}
+                                DC {spDC} {sp.saveAbility.toUpperCase()}
                               </span>
                             )}
                             {sp.damageFormula && (
@@ -429,13 +448,13 @@ export function SpellsTab({
                                 type="button"
                                 onClick={() =>
                                   onRollFormula(
-                                    `${sp.healingFormula}${formatMod(spellMod)}`,
+                                    `${sp.healingFormula}${formatMod(spMod)}`,
                                     `${sp.name} Healing`
                                   )
                                 }
                                 className="px-2.5 py-1.5 rounded-lg border border-[var(--health)]/50 text-[var(--health)] font-mono text-xs font-semibold tabular-nums"
                               >
-                                {sp.healingFormula}{formatMod(spellMod)}
+                                {sp.healingFormula}{formatMod(spMod)}
                               </button>
                             )}
                             <button
@@ -483,6 +502,34 @@ export function SpellsTab({
         }
       >
         <div className="space-y-4 text-sm">
+          <div className="codex-elevated p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-[var(--muted)]">
+              <div className="font-medium text-[var(--text)]">
+                2024 Multiclass Caster Level: <span className="font-mono tabular-nums">{effectiveCasterLevel}</span>
+              </div>
+              <div className="mt-0.5">
+                Full ×1 · Half ÷2 (rounded up) · Third ÷3 · Warlock Pact Magic separate.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                updateSpellcasting({
+                  slots: computeMulticlassSpellSlots(
+                    characterClasses,
+                    character.spellcasting.slots
+                  ),
+                  pactMagic: computeMulticlassPactMagic(
+                    characterClasses,
+                    character.spellcasting.pactMagic
+                  ),
+                })
+              }
+              className="codex-btn-ghost px-3 py-1.5 text-xs whitespace-nowrap shrink-0"
+            >
+              Auto-calculate (2024)
+            </button>
+          </div>
           <div className="grid grid-cols-3 gap-3">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
               const slot = character.spellcasting.slots[lvl] ?? { current: 0, max: 0 };
@@ -624,6 +671,29 @@ export function SpellsTab({
                 {SPELL_SCHOOLS.map((s) => (
                   <option key={s} value={s}>
                     {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="text-xs text-[var(--muted)]">Source Class (for multiclass casting ability)</span>
+              <select
+                value={editingSpell.sourceClass ?? ''}
+                onChange={(e) =>
+                  setEditingSpell({
+                    ...editingSpell,
+                    sourceClass: e.target.value || undefined,
+                  })
+                }
+                className="codex-input w-full px-3 py-2 mt-1"
+              >
+                <option value="">Default ({character.spellcasting.ability.toUpperCase()})</option>
+                {characterClasses.map((cls) => (
+                  <option key={cls.id} value={cls.name}>
+                    {cls.name}
+                    {cls.spellcastingAbility
+                      ? ` (${cls.spellcastingAbility.toUpperCase()})`
+                      : ''}
                   </option>
                 ))}
               </select>

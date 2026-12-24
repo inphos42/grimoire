@@ -399,17 +399,38 @@ export function applyShortRest(
   character: Character,
   hitDiceSpent: number,
   healedTotal: number,
-  clock: Clock = systemClock
+  clock: Clock = systemClock,
+  spentByDie?: Record<number, number>
 ): Character {
-  const spent = clamp(hitDiceSpent, 0, character.hitDice.current);
+  let nextHitDice = character.hitDice;
+  let nextPools = character.hitDicePools;
+
+  if (spentByDie && character.hitDicePools && character.hitDicePools.length > 0) {
+    nextPools = character.hitDicePools.map((pool) => {
+      const spend = clamp(spentByDie[pool.die] ?? 0, 0, pool.current);
+      return { ...pool, current: pool.current - spend };
+    });
+    nextHitDice = nextPools[0];
+  } else {
+    const spent = clamp(hitDiceSpent, 0, character.hitDice.current);
+    nextHitDice = {
+      ...character.hitDice,
+      current: character.hitDice.current - spent,
+    };
+    if (character.hitDicePools && character.hitDicePools.length > 0) {
+      nextPools = character.hitDicePools.map((pool, idx) =>
+        idx === 0 ? { ...pool, current: clamp(pool.current - spent, 0, pool.max) } : pool
+      );
+      nextHitDice = nextPools[0];
+    }
+  }
+
   const nextHp = Math.min(character.hp.max, character.hp.current + Math.max(0, healedTotal));
   return {
     ...character,
     hp: { ...character.hp, current: nextHp },
-    hitDice: {
-      ...character.hitDice,
-      current: character.hitDice.current - spent,
-    },
+    hitDice: nextHitDice,
+    hitDicePools: nextPools,
     deathSaves: nextHp > 0 ? { successes: 0, failures: 0 } : character.deathSaves,
     resources: character.resources.map((r) =>
       r.recharge === 'Short' ? { ...r, current: r.max } : r
@@ -427,7 +448,7 @@ export function applyShortRest(
 
 /**
  * D&D 2024 Long Rest rules:
- * - Restores all HP and ALL Hit Dice (2024 PHB update).
+ * - Restores all HP and ALL Hit Dice across all pools (2024 PHB update).
  * - Restores all spell slots and Pact Magic slots.
  * - Restores Short, Long, and Daily resources.
  * - Clears Temp HP, Death Saves, and Concentration.
@@ -437,6 +458,7 @@ export function applyLongRest(
   character: Character,
   clock: Clock = systemClock
 ): Character {
+  const restoredPools = character.hitDicePools?.map((p) => ({ ...p, current: p.max }));
   return {
     ...character,
     hp: {
@@ -444,10 +466,11 @@ export function applyLongRest(
       max: character.hp.max,
       temp: 0,
     },
-    hitDice: {
+    hitDice: restoredPools?.[0] ?? {
       ...character.hitDice,
       current: character.hitDice.max,
     },
+    hitDicePools: restoredPools,
     deathSaves: { successes: 0, failures: 0 },
     exhaustion: Math.max(MIN_EXHAUSTION, character.exhaustion - 1),
     resources: character.resources.map((r) =>

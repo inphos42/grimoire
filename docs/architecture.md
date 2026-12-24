@@ -64,6 +64,7 @@ flowchart TB
 
   subgraph Core[Domain & Application Core - src/engine]
     Rules[rules.ts]
+    Multiclass[multiclass.ts]
     Dice[dice.ts]
     CharSvc[characterService.ts]
     ImportExport[importExport.ts]
@@ -81,11 +82,15 @@ flowchart TB
   App --> Modals
   App --> CharSvc
   App --> Rules
+  App --> Multiclass
   App --> Dice
   App --> Storage
   Tabs --> Rules
+  Tabs --> Multiclass
   Tabs --> Dice
   Tabs --> ImportExport
+  Multiclass --> Rules
+  ImportExport --> Multiclass
   CharSvc --> Ports
   Rules --> Ports
   Dice --> Ports
@@ -114,10 +119,10 @@ flowchart TB
   - *Local Threat Model*: Data is stored unencrypted in the user's browser profile; sensitive credentials do not exist in this app.
 - **Testing Pyramid**:
   - Many fast unit & property-based tests in `tests/` (`npm test`, zero browser required).
-  - Chicago-style state assertions + Pryce Test Data Builders for pure rules (`tests/rules.test.ts`).
+  - Chicago-style state assertions + Pryce Test Data Builders for pure rules (`tests/rules.test.ts`, `tests/multiclass.test.ts`).
   - Deterministic seeded property tests (`tests/properties.test.ts`).
   - London-style port mock tests at boundaries (`tests/storage.test.ts`, `tests/importExport.test.ts`, `tests/dice.test.ts`).
-  - No automated E2E browser tests exist yet (tracked under Risks below).
+  - Playwright E2E browser journeys (`e2e/grimoire.spec.ts`, `npm run test:e2e`) covering boot, theme persistence, damage/Grappled/Long Rest, Dice Tray, compendium attach, Fight Club XML import, mobile navigation, and multiclassing workflow.
 - **Error Handling**: Expected import/parse failures return explicit `ImportPreview.error` / `warnings` values instead of throwing. Storage failures degrade gracefully from IndexedDB to `localStorage`.
 
 ---
@@ -134,6 +139,6 @@ flowchart TB
 | Risk / Debt | Impact | Mitigation / Next Step |
 | --- | --- | --- |
 | **Browser data wipe** | Clearing site data removes unsaved sheets. | Remind users to export JSON/XML backups regularly. |
-| **No automated E2E UI tests** | Visual regressions or broken handlers in React tabs are not caught by `npm test`. | Add Playwright smoke tests if release cadence grows. |
+| **No mutation testing** | Test suite fault-detection strength is not yet measured. | Run a mutation tester (e.g., Stryker) on `src/engine/` if rule complexity grows. |
 | **No runtime schema validator on imports** | Deeply malformed JSON shapes may partially fall back to defaults. | Current parser clamps numbers and reports warnings; tighten with explicit contract checks if needed. |
 | **Google Fonts external link** | Offline users fall back to system serif/sans/mono. | Acceptable today; self-host fonts only if full offline packaging is requested. |

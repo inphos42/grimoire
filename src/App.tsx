@@ -21,6 +21,7 @@ import {
   applyShortRest,
   createEmptyCharacter,
 } from './engine/rules';
+import { getCharacterClasses, normalizeCharacter } from './engine/multiclass';
 import {
   applyImportPreview,
   attachCompendiumEntry,
@@ -107,12 +108,13 @@ export default function App() {
       ]);
       if (!active) return;
       if (storedChars && storedChars.length > 0) {
-        setCharacters(storedChars);
+        const normalized = storedChars.map(normalizeCharacter);
+        setCharacters(normalized);
         const savedId = getSavedActiveId();
-        if (savedId && storedChars.some((c) => c.id === savedId)) {
+        if (savedId && normalized.some((c) => c.id === savedId)) {
           setActiveId(savedId);
         } else {
-          setActiveId(storedChars[0].id);
+          setActiveId(normalized[0].id);
         }
       }
       if (storedComp && storedComp.length > 0) {
@@ -269,7 +271,11 @@ export default function App() {
               {activeCharacter.name}
             </div>
             <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums truncate">
-              Lvl {activeCharacter.level} {activeCharacter.className} · HP {activeCharacter.hp.current}/{activeCharacter.hp.max}
+              Lvl {activeCharacter.level}{' '}
+              {getCharacterClasses(activeCharacter)
+                .map((c) => c.name)
+                .join(' / ')}{' '}
+              · HP {activeCharacter.hp.current}/{activeCharacter.hp.max}
             </div>
           </div>
         </button>
@@ -444,13 +450,15 @@ export default function App() {
         type={restModal}
         character={activeCharacter}
         onClose={() => setRestModal(null)}
-        onConfirmShortRest={(spent, healed, summary) => {
-          updateActiveCharacter(applyShortRest(activeCharacter, spent, healed));
+        onConfirmShortRest={(spent, healed, summary, spentByDie) => {
+          updateActiveCharacter(
+            applyShortRest(activeCharacter, spent, healed, undefined, spentByDie)
+          );
           notify(summary);
         }}
         onConfirmLongRest={() => {
           updateActiveCharacter(applyLongRest(activeCharacter));
-          notify('Long Rest complete: HP, Hit Dice, slots, and resources restored.');
+          notify('Long Rest complete: HP, all Hit Dice, slots, and resources restored.');
         }}
       />
 

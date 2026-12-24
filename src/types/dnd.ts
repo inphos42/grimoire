@@ -124,6 +124,15 @@ export interface HitDicePool {
   max: number;
 }
 
+export interface ClassEntry {
+  id: string;
+  name: string;
+  subclass: string;
+  level: number;
+  hitDie: number; // 6, 8, 10, 12
+  spellcastingAbility?: AbilityKey;
+}
+
 export interface AttackEntry {
   id: string;
   name: string;
@@ -170,6 +179,7 @@ export interface SpellEntry {
   ritual: boolean;
   prepared: boolean;
   description: string;
+  sourceClass?: string;
   attackRoll?: boolean;
   saveAbility?: AbilityKey | '';
   damageFormula?: string; // e.g. "8d6"
@@ -216,6 +226,7 @@ export interface Character {
   species: string;
   className: string;
   subclass: string;
+  classes?: ClassEntry[];
   background: string;
   alignment: string;
   level: number;
@@ -226,6 +237,7 @@ export interface Character {
     temp: number;
   };
   hitDice: HitDicePool;
+  hitDicePools?: HitDicePool[];
   ac: ArmorClassConfig;
   baseSpeed: number;
   initiativeBonus: number;

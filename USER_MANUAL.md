@@ -27,12 +27,12 @@ This manual follows the **Diátaxis Framework**: start with the **Tutorial**, so
 
 ### How to Edit Armor Class, Profile, or Portrait
 - **AC**: Click the **Armor Class** card on **Sheet** to set Base AC, DEX inclusion and cap (Uncapped, Max +2, or No DEX), bonus, and shield.
-- **Profile**: Click **Edit Profile** on **Sheet** to edit identity, level, max HP, hit die (`d6`/`d8`/`d10`/`d12`), base speed, XP, initiative bonus, attunement limit, senses, languages, and proficiencies.
+- **Profile & Multiclassing**: Click **Edit Profile** on **Sheet** to edit identity, max HP, base speed, XP, initiative bonus, attunement limit, senses, languages, proficiencies, and **Classes & Multiclass (2024 PHB)**. Click **+ Add Class** to add classes with subclasses, levels (1–20), hit dice (`d6`/`d8`/`d10`/`d12`), and optional casting abilities. Total level, Proficiency Bonus, combined Hit Dice pools, Effective Caster Level, Pact Magic, and non-blocking prerequisite warnings update live. Keep **Auto-calculate 2024 spell slots & Pact Magic on save** checked to recalculate slots automatically.
 - **Portrait**: Paste a relative path (`/…`) or `http(s)://` URL, or click **Aldric**, **Lyra**, or **Torin** presets. Unsafe schemes (for example, `javascript:` or `data:`) fall back to initials.
 
 ### How to Take a Short or Long Rest
-- **Short Rest**: Click **Short Rest** on **Sheet**, pick how many Hit Dice to spend (`-` / `+`), and click **Roll NdX & Rest**. Each die heals at least `1 HP` after applying your Constitution modifier. Short-rest resources and Pact Magic slots recharge automatically.
-- **Long Rest**: Click **Long Rest** and confirm. Grimoire applies the D&D 2024 PHB rules listed in Reference below.
+- **Short Rest**: Click **Short Rest** on **Sheet**, choose how many Hit Dice to spend from each available die-size pool (`-` / `+`), and click **Roll N Hit Dice & Rest**. Each die heals at least `1 HP` after applying your Constitution modifier. Short-rest resources and Pact Magic slots recharge automatically.
+- **Long Rest**: Click **Long Rest** and confirm. Grimoire restores HP and **all** Hit Dice across every pool using the D&D 2024 PHB rules listed in Reference below.
 
 ### How to Manage Attacks, Masteries, Resources, and Features (**Combat**)
 - **Attacks**: Click **Add Attack** to configure ability, proficiency, magic bonus, damage dice/type, range, properties, notes, and a **2024 Weapon Mastery**. Click **Mastery: <Name> (rules)** inline to expand its effect.
@@ -40,11 +40,11 @@ This manual follows the **Diátaxis Framework**: start with the **Tutorial**, so
 - **Features**: Filter by **All**, **Action**, **Bonus**, **Reaction**, **Passive**, or **Special**.
 
 ### How to Cast and Concentrate (**Spells**)
-- Pick **INT**, **WIS**, or **CHA** as casting ability to compute **Save DC** and **Spell Attack**.
-- Click **Configure Slots** to set max slots for levels 1–9 and Warlock **Pact Magic** (level 1–5).
+- Pick **INT**, **WIS**, or **CHA** as default casting ability to compute **Save DC** and **Spell Attack**. For multiclass characters, assign a **Source Class** in each spell's details so its attack bonus, save DC, and healing modifier use that class's casting ability.
+- Click **Configure Slots** to set max slots for levels 1–9 and Warlock **Pact Magic** (level 1–5), or click **Auto-calculate (2024)** to compute them from your classes.
 - Click the dot beside a leveled spell to toggle **Prepared**.
 - Click **Concentrate** on a concentration spell to pin it to the top bar. Click **Save** there to roll a CON saving throw, or **×** to drop concentration.
-- Tap spell attack, damage, or healing buttons to roll directly. Healing buttons automatically append your spellcasting modifier.
+- Tap spell attack, damage, or healing buttons to roll directly. Healing buttons automatically append that spell's casting modifier.
 
 ### How to Track Weight, Attunement, and Coins (**Gear**)
 - Adjust **CP**, **SP**, **EP**, **GP**, and **PP** directly; total value in **GP** recalculates automatically.
@@ -83,7 +83,8 @@ Spells: `7` · Items: `5` · Feats: `4` · Classes: `3` · Species: `3` · Backg
 - **Speed-0 Conditions**: Grappled, Paralyzed, Petrified, Restrained, Unconscious.
 - **14 Conditions**: Blinded, Charmed, Deafened, Frightened, Grappled, Incapacitated, Invisible, Paralyzed, Petrified, Poisoned, Prone, Restrained, Stunned, Unconscious.
 - **8 Weapon Masteries**: Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex.
-- **2024 Long Rest**: Restores HP to max, restores **all** Hit Dice, refreshes all spell and Pact Magic slots, recharges Short/Long/Daily resources (leaves Manual untouched), clears Temp HP, Death Saves, and Concentration, and lowers Exhaustion by 1.
+- **2024 Multiclass Spellcasting**: Full casters (`Bard`, `Cleric`, `Druid`, `Sorcerer`, `Wizard`) add full level; half casters (`Paladin`, `Ranger`, `Artificer`) add `ceil(level / 2)` (**rounded up** per 2024 PHB); third casters (`Eldritch Knight`, `Arcane Trickster`) add `floor(level / 3)`. Warlock **Pact Magic** is tracked separately.
+- **2024 Long Rest**: Restores HP to max, restores **all** Hit Dice across every pool, refreshes all spell and Pact Magic slots, recharges Short/Long/Daily resources (leaves Manual untouched), clears Temp HP, Death Saves, and Concentration, and lowers Exhaustion by 1.
 - **Currency Conversion**: `1 PP = 10 GP`, `1 EP = 0.5 GP`, `1 SP = 0.1 GP`, `1 CP = 0.01 GP`.
 
 ### Local Storage

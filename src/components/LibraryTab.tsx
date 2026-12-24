@@ -27,6 +27,7 @@ import {
   SAMPLE_FC_CHARACTER_XML,
   SAMPLE_FC_COMPENDIUM_XML,
 } from '../engine/importExport';
+import { formatClassesSummary, getCharacterClasses } from '../engine/multiclass';
 import { CharacterAvatar } from './GrimoireCrest';
 import { Modal } from './Modal';
 
@@ -205,7 +206,7 @@ export function LibraryTab({
                       {char.name}
                     </div>
                     <div className="text-xs text-[var(--muted)] truncate">
-                      {char.species} · {char.className} {char.level}
+                      {char.species} · {formatClassesSummary(getCharacterClasses(char))}
                     </div>
                     <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums mt-0.5">
                       HP {char.hp.current}/{char.hp.max}
@@ -463,7 +464,13 @@ export function LibraryTab({
                         <strong className="text-[var(--text)]">
                           {preview.characters.length} character(s)
                         </strong>
-                        : {preview.characters.map((c) => `${c.name} (Lvl ${c.level} ${c.className})`).join(', ')}
+                        :{' '}
+                        {preview.characters
+                          .map(
+                            (c) =>
+                              `${c.name} (Lvl ${c.level} ${formatClassesSummary(getCharacterClasses(c))})`
+                          )
+                          .join(', ')}
                       </div>
                     )}
                     {preview.compendiumEntries.length > 0 && (

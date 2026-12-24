@@ -1,12 +1,15 @@
 import type {
   AbilityKey,
   Character,
+  ClassEntry,
   CompendiumCategory,
   CompendiumEntry,
+  HitDicePool,
   ImportPreview,
   ItemCategory,
   SkillKey,
   SpellSchool,
+  SpellSlotLevel,
   WeaponMastery,
 } from '../types/dnd';
 import {
@@ -23,6 +26,15 @@ import {
   getArmorClass,
   SKILLS,
 } from './rules';
+import {
+  checkMulticlassPrerequisites,
+  createClassEntry,
+  getCharacterClasses,
+  getDefaultSpellcastingAbility,
+  getTotalClassLevel,
+  lookupClassRule,
+  syncCharacterClasses,
+} from './multiclass';
 
 export interface ImportDependencies {
   xmlParser?: XmlParser;
@@ -110,11 +122,41 @@ function parseFightClubCharacter(
     const alignment = getChildText(el, 'alignment') || 'Neutral';
     const xp = parseIntSafe(getChildText(el, 'xp'), 0);
 
-    // Class parsing
-    const classEl = el.querySelector(':scope > class');
-    const className = classEl ? getChildText(classEl, 'name') || 'Fighter' : getChildText(el, 'class') || 'Fighter';
-    const subclass = classEl ? getChildText(classEl, 'subclass') : '';
-    const level = clampLevel(parseIntSafe(classEl ? getChildText(classEl, 'level') : getChildText(el, 'level'), 1));
+    // Multi-class parsing (supports multiple <class> elements or single legacy <class>)
+    const classEls = Array.from(el.querySelectorAll(':scope > class'));
+    const classes: ClassEntry[] = [];
+    for (const cEl of classEls) {
+      const named = getChildText(cEl, 'name');
+      const resolvedName = named || (cEl.children?.length ? '' : cEl.textContent?.trim() ?? '');
+      if (!resolvedName) continue;
+      const cSubclass = getChildText(cEl, 'subclass');
+      const cLevel = clampLevel(parseIntSafe(getChildText(cEl, 'level') || getChildText(el, 'level'), 1));
+      const cHdRaw = parseIntSafe(getChildText(cEl, 'hd'), 0);
+      const cRule = lookupClassRule(resolvedName);
+      classes.push(
+        createClassEntry(resolvedName, cLevel, cSubclass, {
+          id: deps.idGenerator.next('cls'),
+          hitDie: cHdRaw || cRule?.hitDie,
+        })
+      );
+    }
+
+    const hdDieFallback = parseIntSafe(getChildText(el, 'hd'), 0);
+    if (classes.length === 0) {
+      const cName = getChildText(el, 'class') || 'Fighter';
+      const cLevel = clampLevel(parseIntSafe(getChildText(el, 'level'), 1));
+      classes.push(
+        createClassEntry(cName, cLevel, '', {
+          id: deps.idGenerator.next('cls'),
+          hitDie: hdDieFallback || lookupClassRule(cName)?.hitDie || 8,
+        })
+      );
+    } else if (classes.length === 1 && hdDieFallback && !getChildText(classEls[0], 'hd')) {
+      classes[0] = { ...classes[0], hitDie: hdDieFallback };
+    }
+
+    const primaryClass = classes[0];
+    const level = getTotalClassLevel(classes);
 
     // Abilities
     const abText = getChildText(el, 'abilities');
@@ -148,7 +190,6 @@ function parseFightClubCharacter(
 
     const acTotal = parseIntSafe(getChildText(el, 'ac'), 10);
     const speed = parseIntSafe(getChildText(el, 'speed'), 30);
-    const hdDie = parseIntSafe(getChildText(el, 'hd'), 8) || 8;
 
     const saves = { str: false, dex: false, con: false, int: false, wis: false, cha: false };
     getChildText(el, 'saves')
@@ -158,19 +199,22 @@ function parseFightClubCharacter(
         if (k in saves) saves[k as AbilityKey] = true;
       });
 
-    const char = createEmptyCharacter(
+    const primaryAbility =
+      classes.map((c) => getDefaultSpellcastingAbility(c)).find(Boolean) ?? 'int';
+
+    const baseChar = createEmptyCharacter(
       {
         id: deps.idGenerator.next('imp-fc'),
         name,
         species,
-        className,
-        subclass,
+        className: primaryClass.name,
+        subclass: primaryClass.subclass,
         background,
         alignment,
         level,
         xp,
         hp: { current: hpCurrent, max: hpMax, temp: hpTemp },
-        hitDice: { die: hdDie, current: level, max: level },
+        hitDice: { die: primaryClass.hitDie, current: level, max: level },
         ac: { base: acTotal, addDex: false, dexCap: 0, bonus: 0, shield: 0 },
         baseSpeed: speed,
         abilities,
@@ -180,6 +224,15 @@ function parseFightClubCharacter(
       },
       deps
     );
+    baseChar.spellcasting.ability = primaryAbility;
+
+    const char = syncCharacterClasses(baseChar, classes, {
+      autoApplySpellSlots: classes.length > 1,
+    });
+
+    for (const w of checkMulticlassPrerequisites(classes, abilities)) {
+      warnings.push(`${name}: ${w}`);
+    }
 
     // Skills
     for (const sEl of Array.from(el.querySelectorAll(':scope > skill'))) {
@@ -228,6 +281,7 @@ function parseFightClubCharacter(
         prepared: true,
         description: getAllChildText(spEl, 'text').join('\n\n'),
         damageFormula: getChildText(spEl, 'roll') || undefined,
+        sourceClass: getChildText(spEl, 'sourceClass') || undefined,
       });
     }
 
@@ -416,49 +470,142 @@ function parseCharacterCraftCharacter(
     warnings.push(`${name}: No hp object found; defaulted to 10/10.`);
   }
 
-  const char = createEmptyCharacter(
+  const parsedClasses: ClassEntry[] = [];
+  if (Array.isArray(json.classes)) {
+    for (const c of json.classes as Record<string, unknown>[]) {
+      const cName = String(c.name ?? 'Fighter').trim() || 'Fighter';
+      const cSub = String(c.subclass ?? '');
+      const cLvl = clampLevel(parseIntSafe(c.level as number, 1));
+      const cDie = parseIntSafe(c.hitDie as number, 0) || undefined;
+      const cAb =
+        c.spellcastingAbility === 'int' ||
+        c.spellcastingAbility === 'wis' ||
+        c.spellcastingAbility === 'cha'
+          ? (c.spellcastingAbility as AbilityKey)
+          : undefined;
+      parsedClasses.push(
+        createClassEntry(cName, cLvl, cSub, {
+          id: typeof c.id === 'string' && c.id ? c.id : deps.idGenerator.next('cls'),
+          hitDie: cDie,
+          spellcastingAbility: cAb,
+        })
+      );
+    }
+  }
+  const hasExplicitClasses = parsedClasses.length > 0;
+  const fallbackClassName = String(json.className ?? json.class ?? 'Fighter');
+  const fallbackSubclass = String(json.subclass ?? '');
+  const fallbackHitDie =
+    parseIntSafe((json.hitDice as Record<string, number>)?.die ?? 0, 0) ||
+    lookupClassRule(fallbackClassName)?.hitDie ||
+    8;
+  const classes = hasExplicitClasses
+    ? parsedClasses
+    : [
+        createClassEntry(fallbackClassName, level, fallbackSubclass, {
+          id: deps.idGenerator.next('cls'),
+          hitDie: fallbackHitDie,
+        }),
+      ];
+  const resolvedLevel = hasExplicitClasses ? getTotalClassLevel(classes) : level;
+
+  const baseChar = createEmptyCharacter(
     {
       id: deps.idGenerator.next('imp-cc'),
-    name,
-    species: String(json.species ?? json.race ?? 'Human'),
-    className: String(json.className ?? json.class ?? 'Fighter'),
-    subclass: String(json.subclass ?? ''),
-    background: String(json.background ?? 'Adventurer'),
-    alignment: String(json.alignment ?? 'Neutral'),
-    level,
-    xp: parseIntSafe(json.xp as number, 0),
-    hp: {
-      current: parseIntSafe(hpObj.current ?? hpObj.max ?? 10, 10),
-      max: Math.max(1, parseIntSafe(hpObj.max ?? 10, 10)),
-      temp: parseIntSafe(hpObj.temp ?? 0, 0),
-    },
-    hitDice: {
-      die: parseIntSafe((json.hitDice as Record<string, number>)?.die ?? 8, 8),
-      current: parseIntSafe((json.hitDice as Record<string, number>)?.current ?? level, level),
-      max: Math.max(1, parseIntSafe((json.hitDice as Record<string, number>)?.max ?? level, level)),
-    },
-    baseSpeed: parseIntSafe((json.baseSpeed ?? json.speed) as number, 30),
-    attunementLimit: parseIntSafe(json.attunementLimit as number, 3),
-    abilities: {
-      str: parseIntSafe(ab.str ?? ab.STR ?? 10, 10),
-      dex: parseIntSafe(ab.dex ?? ab.DEX ?? 10, 10),
-      con: parseIntSafe(ab.con ?? ab.CON ?? 10, 10),
-      int: parseIntSafe(ab.int ?? ab.INT ?? 10, 10),
-      wis: parseIntSafe(ab.wis ?? ab.WIS ?? 10, 10),
-      cha: parseIntSafe(ab.cha ?? ab.CHA ?? 10, 10),
-    },
-    coins: {
-      cp: parseIntSafe(coinsObj.cp ?? 0, 0),
-      sp: parseIntSafe(coinsObj.sp ?? 0, 0),
-      ep: parseIntSafe(coinsObj.ep ?? 0, 0),
-      gp: parseIntSafe(coinsObj.gp ?? 0, 0),
-      pp: parseIntSafe(coinsObj.pp ?? 0, 0),
-    },
-    notes: String(json.notes ?? ''),
+      name,
+      species: String(json.species ?? json.race ?? 'Human'),
+      className: classes[0].name,
+      subclass: classes[0].subclass,
+      background: String(json.background ?? 'Adventurer'),
+      alignment: String(json.alignment ?? 'Neutral'),
+      level: resolvedLevel,
+      xp: parseIntSafe(json.xp as number, 0),
+      hp: {
+        current: parseIntSafe(hpObj.current ?? hpObj.max ?? 10, 10),
+        max: Math.max(1, parseIntSafe(hpObj.max ?? 10, 10)),
+        temp: parseIntSafe(hpObj.temp ?? 0, 0),
+      },
+      hitDice: {
+        die: classes[0].hitDie,
+        current: parseIntSafe((json.hitDice as Record<string, number>)?.current ?? resolvedLevel, resolvedLevel),
+        max: Math.max(1, parseIntSafe((json.hitDice as Record<string, number>)?.max ?? resolvedLevel, resolvedLevel)),
+      },
+      baseSpeed: parseIntSafe((json.baseSpeed ?? json.speed) as number, 30),
+      attunementLimit: parseIntSafe(json.attunementLimit as number, 3),
+      abilities: {
+        str: parseIntSafe(ab.str ?? ab.STR ?? 10, 10),
+        dex: parseIntSafe(ab.dex ?? ab.DEX ?? 10, 10),
+        con: parseIntSafe(ab.con ?? ab.CON ?? 10, 10),
+        int: parseIntSafe(ab.int ?? ab.INT ?? 10, 10),
+        wis: parseIntSafe(ab.wis ?? ab.WIS ?? 10, 10),
+        cha: parseIntSafe(ab.cha ?? ab.CHA ?? 10, 10),
+      },
+      coins: {
+        cp: parseIntSafe(coinsObj.cp ?? 0, 0),
+        sp: parseIntSafe(coinsObj.sp ?? 0, 0),
+        ep: parseIntSafe(coinsObj.ep ?? 0, 0),
+        gp: parseIntSafe(coinsObj.gp ?? 0, 0),
+        pp: parseIntSafe(coinsObj.pp ?? 0, 0),
+      },
+      notes: String(json.notes ?? ''),
       backstory: String(json.backstory ?? ''),
     },
     deps
   );
+
+  if (Array.isArray(json.hitDicePools) && json.hitDicePools.length > 0) {
+    const pools: HitDicePool[] = (json.hitDicePools as Record<string, unknown>[])
+      .map((p) => {
+        const die = parseIntSafe(p.die as number, 8) || 8;
+        const max = Math.max(1, parseIntSafe(p.max as number, 1));
+        const current = Math.max(0, Math.min(max, parseIntSafe(p.current as number, max)));
+        return { die, current, max };
+      });
+    if (pools.length > 0) {
+      baseChar.hitDicePools = pools;
+      baseChar.hitDice = pools[0];
+    }
+  }
+
+  const scInput = json.spellcasting as Record<string, unknown> | undefined;
+  if (scInput?.ability === 'int' || scInput?.ability === 'wis' || scInput?.ability === 'cha') {
+    baseChar.spellcasting.ability = scInput.ability;
+  } else {
+    const detectedAb = classes.map((c) => getDefaultSpellcastingAbility(c)).find(Boolean);
+    if (detectedAb) baseChar.spellcasting.ability = detectedAb;
+  }
+
+  const hasExplicitSlots = Boolean(scInput?.slots && typeof scInput.slots === 'object');
+  if (hasExplicitSlots) {
+    const slotsObj = scInput!.slots as Record<string, Record<string, number>>;
+    const nextSlots: Record<number, SpellSlotLevel> = { ...baseChar.spellcasting.slots };
+    for (let lvl = 1; lvl <= 9; lvl++) {
+      const s = slotsObj[String(lvl)];
+      if (s) {
+        const max = Math.max(0, parseIntSafe(s.max, 0));
+        const current = Math.max(0, Math.min(max, parseIntSafe(s.current, max)));
+        nextSlots[lvl] = { current, max };
+      }
+    }
+    baseChar.spellcasting.slots = nextSlots;
+  }
+  if (scInput?.pactMagic && typeof scInput.pactMagic === 'object') {
+    const pm = scInput.pactMagic as Record<string, number>;
+    const max = Math.max(0, parseIntSafe(pm.max, 0));
+    baseChar.spellcasting.pactMagic = {
+      level: Math.max(1, Math.min(5, parseIntSafe(pm.level, 1))),
+      max,
+      current: Math.max(0, Math.min(max, parseIntSafe(pm.current, max))),
+    };
+  }
+
+  const char = syncCharacterClasses(baseChar, classes, {
+    autoApplySpellSlots: classes.length > 1 && !hasExplicitSlots,
+  });
+
+  for (const w of checkMulticlassPrerequisites(classes, char.abilities)) {
+    warnings.push(`${name}: ${w}`);
+  }
 
   if (json.ac && typeof json.ac === 'object') {
     const acObj = json.ac as Record<string, unknown>;
@@ -538,6 +685,7 @@ function parseCharacterCraftCharacter(
         damageFormula: sp.damageFormula ? String(sp.damageFormula) : undefined,
         damageType: sp.damageType ? String(sp.damageType) : undefined,
         healingFormula: sp.healingFormula ? String(sp.healingFormula) : undefined,
+        sourceClass: sp.sourceClass ? String(sp.sourceClass) : undefined,
       });
     }
   }
@@ -750,6 +898,7 @@ export function exportFightClubXml(char: Character): string {
     <ritual>${sp.ritual ? 'YES' : 'NO'}</ritual>
     <text>${escapeXml(sp.description)}</text>
     ${sp.damageFormula ? `<roll>${escapeXml(sp.damageFormula)}</roll>` : ''}
+    ${sp.sourceClass ? `<sourceClass>${escapeXml(sp.sourceClass)}</sourceClass>` : ''}
   </spell>`
     )
     .join('\n');
@@ -779,6 +928,16 @@ export function exportFightClubXml(char: Character): string {
     .join('\n');
 
   const acTotal = getArmorClass(char).total;
+  const classesXml = getCharacterClasses(char)
+    .map(
+      (c) => `  <class>
+    <name>${escapeXml(c.name)}</name>
+    <subclass>${escapeXml(c.subclass)}</subclass>
+    <level>${c.level}</level>
+    <hd>${c.hitDie}</hd>
+  </class>`
+    )
+    .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <character>
@@ -787,11 +946,7 @@ export function exportFightClubXml(char: Character): string {
   <background>${escapeXml(char.background)}</background>
   <alignment>${escapeXml(char.alignment)}</alignment>
   <xp>${char.xp}</xp>
-  <class>
-    <name>${escapeXml(char.className)}</name>
-    <subclass>${escapeXml(char.subclass)}</subclass>
-    <level>${char.level}</level>
-  </class>
+${classesXml}
   <abilities>${char.abilities.str},${char.abilities.dex},${char.abilities.con},${char.abilities.int},${char.abilities.wis},${char.abilities.cha}</abilities>
   <hpMax>${char.hp.max}</hpMax>
   <hpCurrent>${char.hp.current}</hpCurrent>

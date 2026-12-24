@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import type { Character } from '../types/dnd';
 import { formatMod, getAbilityMod } from '../engine/rules';
+import { formatHitDiceSummary, getCharacterHitDicePools } from '../engine/multiclass';
 import { rollHitDiceRecovery } from '../engine/dice';
 import { Modal } from './Modal';
 
@@ -15,15 +16,26 @@ export function RestModal({
   type: 'short' | 'long' | null;
   character: Character;
   onClose: () => void;
-  onConfirmShortRest: (spent: number, healed: number, summary: string) => void;
+  onConfirmShortRest: (
+    spent: number,
+    healed: number,
+    summary: string,
+    spentByDie?: Record<number, number>
+  ) => void;
   onConfirmLongRest: () => void;
 }) {
-  const [diceToSpend, setDiceToSpend] = useState(1);
-  const [lastRoll, setLastRoll] = useState<{
-    rolls: number[];
-    perDieTotals: number[];
-    total: number;
-  } | null>(null);
+  const pools = getCharacterHitDicePools(character);
+  const [spendByDie, setSpendByDie] = useState<Record<number, number>>({});
+  const [lastSummary, setLastSummary] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (type === 'short') {
+      const firstAvail = pools.find((p) => p.current > 0);
+      setSpendByDie(firstAvail ? { [firstAvail.die]: 1 } : {});
+      setLastSummary(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, character.id]);
 
   if (!type) return null;
 
@@ -34,30 +46,42 @@ export function RestModal({
   );
 
   if (type === 'short') {
-    const maxSpend = character.hitDice.current;
-    const clampedSpend = Math.min(maxSpend, Math.max(0, diceToSpend));
+    const normalizedSpend: Record<number, number> = {};
+    let totalToSpend = 0;
+    for (const pool of pools) {
+      const val = Math.min(pool.current, Math.max(0, spendByDie[pool.die] ?? 0));
+      normalizedSpend[pool.die] = val;
+      totalToSpend += val;
+    }
 
     const handleRollAndApply = () => {
-      if (clampedSpend === 0) {
-        onConfirmShortRest(0, 0, 'Short Rest complete (no Hit Dice spent).');
-        setLastRoll(null);
+      if (totalToSpend === 0) {
+        onConfirmShortRest(0, 0, 'Short Rest complete (no Hit Dice spent).', normalizedSpend);
+        setLastSummary(null);
         onClose();
         return;
       }
-      const res = rollHitDiceRecovery(character.hitDice.die, clampedSpend, conMod);
-      setLastRoll(res);
-      onConfirmShortRest(
-        clampedSpend,
-        res.total,
-        `Spent ${clampedSpend}d${character.hitDice.die} (${res.rolls.join(', ')}) ${formatMod(conMod)} CON/die → +${res.total} HP`
-      );
+
+      let healedTotal = 0;
+      const parts: string[] = [];
+      for (const pool of pools) {
+        const count = normalizedSpend[pool.die] ?? 0;
+        if (count <= 0) continue;
+        const res = rollHitDiceRecovery(pool.die, count, conMod);
+        healedTotal += res.total;
+        parts.push(`${count}d${pool.die} [${res.rolls.join(', ')}]`);
+      }
+
+      const rollNote = `Spent ${parts.join(' + ')} (${formatMod(conMod)} CON/die) → +${healedTotal} HP`;
+      setLastSummary(rollNote);
+      onConfirmShortRest(totalToSpend, healedTotal, rollNote, normalizedSpend);
     };
 
     return (
       <Modal
         open
         onClose={() => {
-          setLastRoll(null);
+          setLastSummary(null);
           onClose();
         }}
         title="Short Rest"
@@ -67,50 +91,87 @@ export function RestModal({
             <button type="button" onClick={onClose} className="codex-btn-ghost px-4 py-2 text-sm">
               Cancel
             </button>
-            <button type="button" onClick={handleRollAndApply} className="codex-btn-primary px-4 py-2 text-sm inline-flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRollAndApply}
+              className="codex-btn-primary px-4 py-2 text-sm inline-flex items-center gap-2"
+            >
               <Sun className="w-4 h-4" />
-              {lastRoll ? 'Roll Again & Rest' : clampedSpend > 0 ? `Roll ${clampedSpend}d${character.hitDice.die} & Rest` : 'Finish Short Rest'}
+              {lastSummary
+                ? 'Roll Again & Rest'
+                : totalToSpend > 0
+                  ? `Roll ${totalToSpend} Hit ${totalToSpend === 1 ? 'Die' : 'Dice'} & Rest`
+                  : 'Finish Short Rest'}
             </button>
           </>
         }
       >
         <div className="space-y-4 text-sm">
           <div className="codex-elevated p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-[var(--text)]">Hit Dice Recovery</span>
               <span className="font-mono text-xs text-[var(--muted)] tabular-nums">
-                {character.hitDice.current} / {character.hitDice.max} d{character.hitDice.die} available
+                {formatMod(conMod)} CON per die
               </span>
             </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                disabled={clampedSpend <= 0}
-                onClick={() => setDiceToSpend(Math.max(0, clampedSpend - 1))}
-                className="codex-btn-ghost w-10 h-10 font-mono text-lg disabled:opacity-40"
-              >
-                -
-              </button>
-              <div className="flex-1 text-center font-mono tabular-nums">
-                <div className="text-xl font-semibold text-[var(--text)]">
-                  {clampedSpend}d{character.hitDice.die}
-                </div>
-                <div className="text-xs text-[var(--muted)]">
-                  {formatMod(conMod)} CON per die
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={clampedSpend >= maxSpend}
-                onClick={() => setDiceToSpend(Math.min(maxSpend, clampedSpend + 1))}
-                className="codex-btn-ghost w-10 h-10 font-mono text-lg disabled:opacity-40"
-              >
-                +
-              </button>
+
+            <div className="space-y-2.5">
+              {pools.map((pool) => {
+                const count = normalizedSpend[pool.die] ?? 0;
+                return (
+                  <div
+                    key={pool.die}
+                    className="flex items-center justify-between gap-3 pt-2 first:pt-0 border-t border-[var(--border)] first:border-t-0"
+                  >
+                    <div>
+                      <div className="font-mono text-sm font-semibold text-[var(--text)] tabular-nums">
+                        d{pool.die} Pool
+                      </div>
+                      <div className="font-mono text-xs text-[var(--muted)] tabular-nums">
+                        {pool.current} / {pool.max} available
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        aria-label={`Spend fewer d${pool.die}`}
+                        disabled={count <= 0}
+                        onClick={() =>
+                          setSpendByDie((prev) => ({
+                            ...prev,
+                            [pool.die]: Math.max(0, count - 1),
+                          }))
+                        }
+                        className="codex-btn-ghost w-9 h-9 font-mono text-base disabled:opacity-40"
+                      >
+                        -
+                      </button>
+                      <span className="font-mono text-base font-semibold w-12 text-center tabular-nums text-[var(--text)]">
+                        {count}d{pool.die}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Spend more d${pool.die}`}
+                        disabled={count >= pool.current}
+                        onClick={() =>
+                          setSpendByDie((prev) => ({
+                            ...prev,
+                            [pool.die]: Math.min(pool.current, count + 1),
+                          }))
+                        }
+                        className="codex-btn-ghost w-9 h-9 font-mono text-base disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            {lastRoll && (
+
+            {lastSummary && (
               <div className="pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--health)] tabular-nums">
-                Rolled [{lastRoll.rolls.join(', ')}] → healed {lastRoll.total} HP
+                {lastSummary}
               </div>
             )}
           </div>
@@ -176,9 +237,12 @@ export function RestModal({
           </li>
           <li>
             Restores <strong className="text-[var(--text)]">all</strong> expended Hit Dice (
-            {character.hitDice.current} →{' '}
             <span className="font-mono text-[var(--text)] tabular-nums">
-              {character.hitDice.max}d{character.hitDice.die}
+              {formatHitDiceSummary(pools)}
+            </span>{' '}
+            →{' '}
+            <span className="font-mono text-[var(--health)] tabular-nums">
+              {pools.map((p) => `${p.max}d${p.die}`).join(' · ')}
             </span>
             ).
           </li>

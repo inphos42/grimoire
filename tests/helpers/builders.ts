@@ -35,6 +35,13 @@ export class CharacterBuilder {
     return this;
   }
 
+  withClass(className: string, subclass = '', level = this.value.level): this {
+    this.value.className = className;
+    this.value.subclass = subclass;
+    this.value.level = level;
+    return this;
+  }
+
   withHp(current: number, max: number, temp = 0): this {
     this.value.hp = { current, max, temp };
     return this;

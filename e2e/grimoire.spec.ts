@@ -1,0 +1,147 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function resetBrowserState(page: Page) {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    localStorage.clear();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase('grimoire_db');
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Aldric Thorne' })).toBeVisible();
+}
+
+test.describe('Grimoire E2E user journeys', () => {
+  test.beforeEach(async ({ page }) => {
+    await resetBrowserState(page);
+  });
+
+  test('loads starter character sheet with zero console or page errors', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Aldric Thorne' })).toBeVisible();
+    await expect(page.getByText('Hit Points')).toBeVisible();
+    await expect(page.getByText('Armor Class')).toBeVisible();
+    await expect(page.getByText('Skills (18)')).toBeVisible();
+    await expect(page.getByText('Conditions (2024)')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('toggles Dark Codex and Light Parchment themes and persists across reload', async ({
+    page,
+  }) => {
+    const html = page.locator('html');
+    await expect(html).toHaveClass(/dark/);
+
+    await page.getByRole('button', { name: 'Dark Codex' }).click();
+    await expect(html).not.toHaveClass(/dark/);
+
+    await page.reload();
+    await expect(html).not.toHaveClass(/dark/);
+    await expect(page.getByRole('button', { name: 'Light Parchment' })).toBeVisible();
+  });
+
+  test('applies damage, sets Speed to 0 when Grappled, and restores via 2024 Long Rest', async ({
+    page,
+  }) => {
+    // Arrange & Act: deal 10 damage to Aldric (44 -> 34 HP)
+    const hpInput = page.getByLabel('HP adjustment amount');
+    await hpInput.fill('10');
+    await page.getByRole('button', { name: 'Damage', exact: true }).click();
+    await expect(page.getByText('34', { exact: true }).first()).toBeVisible();
+
+    // Grappled forces Speed to 0 ft
+    await page.getByRole('button', { name: /Grappled/i }).click();
+    await expect(page.getByText('0', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Grappled').first()).toBeVisible();
+
+    // Long Rest restores HP to 49
+    await page.getByRole('button', { name: 'Long Rest' }).click();
+    await expect(page.getByRole('dialog', { name: /Long Rest/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Take Long Rest' }).click();
+    await expect(page.getByText('49', { exact: true }).first()).toBeVisible();
+  });
+
+  test('rolls custom 4d6kh3 expression inside the Dice Tray and records history', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'Open Dice Tray' }).click();
+    const tray = page.getByRole('dialog', { name: 'Dice Tray' });
+    await expect(tray).toBeVisible();
+
+    await tray.getByLabel('Dice expression').fill('4d6kh3');
+    await tray.getByRole('button', { name: 'Roll', exact: true }).click();
+
+    await expect(tray.getByText('Custom Roll').first()).toBeVisible();
+    await expect(tray.getByText(/4d6kh3/).first()).toBeVisible();
+    await expect(page.getByRole('status').first()).toBeVisible();
+  });
+
+  test('attaches a spell from Library compendium and displays it in Spells tab', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByPlaceholder('Search compendium...').fill('Healing Word');
+    await page.getByRole('button', { name: '+ Attach' }).first().click();
+
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Spells' }).click();
+    await expect(page.getByText('Healing Word').first()).toBeVisible();
+  });
+
+  test('auto-detects and imports Fight Club 5e XML sample character after preview', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'Fight Club Hero XML' }).click();
+
+    await expect(page.getByText('Fight Club 5e XML (Character)')).toBeVisible();
+    await expect(page.getByText(/Ready to import 1 character\(s\): Vespera Dawn/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Confirm Import' }).click();
+    await expect(page.getByRole('heading', { name: 'Vespera Dawn' })).toBeVisible();
+  });
+
+  test('renders mobile bottom navigation bar cleanly at 390x844', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileNav = page.getByLabel('Mobile navigation');
+    await expect(mobileNav).toBeVisible();
+    await expect(mobileNav.getByRole('button')).toHaveCount(5);
+    await expect(page.getByLabel('Primary navigation')).toBeHidden();
+  });
+
+  test('adds a multiclass in Edit Profile with prerequisite warning, combined Hit Dice, and auto 2024 spell slots', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'Edit Profile' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit Profile' });
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole('button', { name: 'Add Class' }).click();
+    await dialog.getByLabel('Class 2 name').fill('Paladin');
+    await dialog.getByLabel('Class 2 level').fill('2');
+
+    // Aldric has CHA 11, so 2024 multiclass prerequisite warning appears
+    await expect(dialog.getByText(/Paladin: requires STR 13 & CHA 13/)).toBeVisible();
+    // Both Fighter (5) and Paladin (2) use d10 => 7/7 d10, Caster Lvl 1 (ceil(2/2))
+    await expect(dialog.getByText(/Total Lvl 7 · PB \+3 · Hit Dice 7\/7 d10 · Caster Lvl 1/)).toBeVisible();
+
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+
+    await expect(page.getByText(/Fighter 5 \(Battle Master\) \/ Paladin 2 · Level 7/)).toBeVisible();
+    await expect(page.getByText('7/7 d10')).toBeVisible();
+
+    // Auto-calculated 2024 Caster Level 1 provides 2 Level 1 spell slots
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Spells' }).click();
+    await expect(page.getByLabel('Level 1 slot 1')).toBeVisible();
+    await expect(page.getByLabel('Level 1 slot 2')).toBeVisible();
+  });
+});

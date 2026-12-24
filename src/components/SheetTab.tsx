@@ -29,6 +29,12 @@ import {
   getSkillBonus,
   SKILLS,
 } from '../engine/rules';
+import {
+  formatClassesSummary,
+  formatHitDiceSummary,
+  getCharacterClasses,
+  getCharacterHitDicePools,
+} from '../engine/multiclass';
 import { CharacterAvatar } from './GrimoireCrest';
 import { Modal } from './Modal';
 
@@ -127,8 +133,7 @@ export function SheetTab({
                 </h1>
               </div>
               <p className="text-sm text-[var(--muted)] mt-0.5 truncate">
-                {character.species} · {character.className}
-                {character.subclass ? ` (${character.subclass})` : ''} · Level {character.level}
+                {character.species} · {formatClassesSummary(getCharacterClasses(character))} · Level {character.level}
               </p>
               <p className="text-xs text-[var(--muted)] mt-0.5 truncate">
                 {character.background} · {character.alignment} · Proficiency{' '}
@@ -193,7 +198,7 @@ export function SheetTab({
             <div className="text-right font-mono text-xs text-[var(--muted)] tabular-nums">
               <div>Hit Dice</div>
               <div className="text-sm font-semibold text-[var(--text)] mt-0.5">
-                {character.hitDice.current}/{character.hitDice.max} d{character.hitDice.die}
+                {formatHitDiceSummary(getCharacterHitDicePools(character))}
               </div>
             </div>
           </div>
