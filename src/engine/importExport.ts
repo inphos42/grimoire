@@ -4,10 +4,12 @@ import type {
   ClassEntry,
   CompendiumCategory,
   CompendiumEntry,
+  Condition2024,
   HitDicePool,
   ImportPreview,
   ItemCategory,
   SkillKey,
+  SkillLevel,
   SpellSchool,
   SpellSlotLevel,
   WeaponMastery,
@@ -21,7 +23,10 @@ import {
   type XmlParser,
 } from './ports';
 import {
+  clamp,
+  clampExhaustion,
   clampLevel,
+  CONDITIONS_2024,
   createEmptyCharacter,
   getArmorClass,
   SKILLS,
@@ -130,7 +135,9 @@ function parseFightClubCharacter(
       const resolvedName = named || (cEl.children?.length ? '' : cEl.textContent?.trim() ?? '');
       if (!resolvedName) continue;
       const cSubclass = getChildText(cEl, 'subclass');
-      const cLevel = clampLevel(parseIntSafe(getChildText(cEl, 'level') || getChildText(el, 'level'), 1));
+      const levelRaw =
+        getChildText(cEl, 'level') || (classEls.length === 1 ? getChildText(el, 'level') : '');
+      const cLevel = clampLevel(parseIntSafe(levelRaw, 1));
       const cHdRaw = parseIntSafe(getChildText(cEl, 'hd'), 0);
       const cRule = lookupClassRule(resolvedName);
       classes.push(
@@ -509,10 +516,54 @@ function parseCharacterCraftCharacter(
       ];
   const resolvedLevel = hasExplicitClasses ? getTotalClassLevel(classes) : level;
 
+  const hpMax = Math.max(1, parseIntSafe(hpObj.max ?? 10, 10));
+  const hpCurrent = clamp(parseIntSafe(hpObj.current ?? hpMax, hpMax), 0, hpMax);
+  const hpTemp = Math.max(0, parseIntSafe(hpObj.temp ?? 0, 0));
+
+  const savesObj = (json.saves ?? {}) as Record<string, unknown>;
+  const saves = {
+    str: Boolean(savesObj.str),
+    dex: Boolean(savesObj.dex),
+    con: Boolean(savesObj.con),
+    int: Boolean(savesObj.int),
+    wis: Boolean(savesObj.wis),
+    cha: Boolean(savesObj.cha),
+  };
+
+  const skillsObj = (json.skills ?? {}) as Record<string, unknown>;
+  const skills = SKILLS.reduce(
+    (acc, s) => {
+      const raw = skillsObj[s.key];
+      const level: SkillLevel =
+        raw === 'expertise' || raw === 'proficient' || raw === 'none' ? raw : 'none';
+      acc[s.key] = level;
+      return acc;
+    },
+    {} as Character['skills']
+  );
+
+  const validConditions = new Set<Condition2024>(CONDITIONS_2024.map((c) => c.name));
+  const conditions: Condition2024[] = Array.isArray(json.conditions)
+    ? Array.from(
+        new Set(
+          json.conditions.filter(
+            (c): c is Condition2024 => typeof c === 'string' && validConditions.has(c as Condition2024)
+          )
+        )
+      )
+    : [];
+
+  const deathSavesObj = (json.deathSaves ?? {}) as Record<string, unknown>;
+  const deathSaves = {
+    successes: clamp(parseIntSafe(deathSavesObj.successes as number, 0), 0, 3),
+    failures: clamp(parseIntSafe(deathSavesObj.failures as number, 0), 0, 3),
+  };
+
   const baseChar = createEmptyCharacter(
     {
       id: deps.idGenerator.next('imp-cc'),
       name,
+      portraitUrl: typeof json.portraitUrl === 'string' ? json.portraitUrl : undefined,
       species: String(json.species ?? json.race ?? 'Human'),
       className: classes[0].name,
       subclass: classes[0].subclass,
@@ -521,17 +572,26 @@ function parseCharacterCraftCharacter(
       level: resolvedLevel,
       xp: parseIntSafe(json.xp as number, 0),
       hp: {
-        current: parseIntSafe(hpObj.current ?? hpObj.max ?? 10, 10),
-        max: Math.max(1, parseIntSafe(hpObj.max ?? 10, 10)),
-        temp: parseIntSafe(hpObj.temp ?? 0, 0),
+        current: hpCurrent,
+        max: hpMax,
+        temp: hpTemp,
       },
       hitDice: {
         die: classes[0].hitDie,
-        current: parseIntSafe((json.hitDice as Record<string, number>)?.current ?? resolvedLevel, resolvedLevel),
+        current: clamp(
+          parseIntSafe((json.hitDice as Record<string, number>)?.current ?? resolvedLevel, resolvedLevel),
+          0,
+          Math.max(1, parseIntSafe((json.hitDice as Record<string, number>)?.max ?? resolvedLevel, resolvedLevel))
+        ),
         max: Math.max(1, parseIntSafe((json.hitDice as Record<string, number>)?.max ?? resolvedLevel, resolvedLevel)),
       },
       baseSpeed: parseIntSafe((json.baseSpeed ?? json.speed) as number, 30),
-      attunementLimit: parseIntSafe(json.attunementLimit as number, 3),
+      initiativeBonus: parseIntSafe(json.initiativeBonus as number, 0),
+      heroicInspiration: Boolean(json.heroicInspiration),
+      exhaustion: clampExhaustion(parseIntSafe(json.exhaustion as number, 0)),
+      deathSaves,
+      conditions,
+      attunementLimit: Math.max(0, parseIntSafe(json.attunementLimit as number, 3)),
       abilities: {
         str: parseIntSafe(ab.str ?? ab.STR ?? 10, 10),
         dex: parseIntSafe(ab.dex ?? ab.DEX ?? 10, 10),
@@ -540,12 +600,17 @@ function parseCharacterCraftCharacter(
         wis: parseIntSafe(ab.wis ?? ab.WIS ?? 10, 10),
         cha: parseIntSafe(ab.cha ?? ab.CHA ?? 10, 10),
       },
+      saves,
+      skills,
+      senses: typeof json.senses === 'string' ? json.senses : 'Passive Perception 10',
+      languages: typeof json.languages === 'string' ? json.languages : 'Common',
+      proficiencies: typeof json.proficiencies === 'string' ? json.proficiencies : '',
       coins: {
-        cp: parseIntSafe(coinsObj.cp ?? 0, 0),
-        sp: parseIntSafe(coinsObj.sp ?? 0, 0),
-        ep: parseIntSafe(coinsObj.ep ?? 0, 0),
-        gp: parseIntSafe(coinsObj.gp ?? 0, 0),
-        pp: parseIntSafe(coinsObj.pp ?? 0, 0),
+        cp: Math.max(0, parseIntSafe(coinsObj.cp ?? 0, 0)),
+        sp: Math.max(0, parseIntSafe(coinsObj.sp ?? 0, 0)),
+        ep: Math.max(0, parseIntSafe(coinsObj.ep ?? 0, 0)),
+        gp: Math.max(0, parseIntSafe(coinsObj.gp ?? 0, 0)),
+        pp: Math.max(0, parseIntSafe(coinsObj.pp ?? 0, 0)),
       },
       notes: String(json.notes ?? ''),
       backstory: String(json.backstory ?? ''),
@@ -598,6 +663,9 @@ function parseCharacterCraftCharacter(
       current: Math.max(0, Math.min(max, parseIntSafe(pm.current, max))),
     };
   }
+  if (typeof scInput?.concentratingSpellId === 'string') {
+    baseChar.spellcasting.concentratingSpellId = scInput.concentratingSpellId;
+  }
 
   const char = syncCharacterClasses(baseChar, classes, {
     autoApplySpellSlots: classes.length > 1 && !hasExplicitSlots,
@@ -628,7 +696,15 @@ function parseCharacterCraftCharacter(
         ability: (String(a.ability ?? 'str').toLowerCase() as AbilityKey) || 'str',
         proficient: a.proficient !== false,
         magicBonus: parseIntSafe(a.magicBonus as number, 0),
+        customToHit:
+          a.customToHit === null || a.customToHit === undefined
+            ? null
+            : parseIntSafe(a.customToHit as number, 0),
         damageDice: String(a.damageDice ?? a.damage ?? '1d6'),
+        damageBonus:
+          a.damageBonus === null || a.damageBonus === undefined
+            ? null
+            : parseIntSafe(a.damageBonus as number, 0),
         damageType: String(a.damageType ?? 'Slashing'),
         range: String(a.range ?? '5 ft'),
         properties: String(a.properties ?? ''),
@@ -652,12 +728,18 @@ function parseCharacterCraftCharacter(
 
   if (Array.isArray(json.resources)) {
     for (const r of json.resources as Record<string, unknown>[]) {
+      const max = Math.max(1, parseIntSafe(r.max as number, 1));
+      const shortRestRecovery =
+        typeof r.shortRestRecovery === 'number' && !Number.isNaN(r.shortRestRecovery)
+          ? Math.max(0, Math.floor(r.shortRestRecovery))
+          : undefined;
       char.resources.push({
         id: deps.idGenerator.next('res'),
         name: String(r.name ?? 'Resource'),
-        current: parseIntSafe(r.current as number, 1),
-        max: Math.max(1, parseIntSafe(r.max as number, 1)),
+        current: clamp(parseIntSafe(r.current as number, max), 0, max),
+        max,
         recharge: (String(r.recharge ?? 'Long') as Character['resources'][0]['recharge']),
+        shortRestRecovery,
         notes: r.notes ? String(r.notes) : undefined,
       });
     }
@@ -667,8 +749,10 @@ function parseCharacterCraftCharacter(
   const spellsArr = (sc?.spells ?? json.spells ?? []) as Record<string, unknown>[];
   if (Array.isArray(spellsArr)) {
     for (const sp of spellsArr) {
+      const id =
+        typeof sp.id === 'string' && sp.id ? sp.id : deps.idGenerator.next('sp');
       char.spellcasting.spells.push({
-        id: deps.idGenerator.next('sp'),
+        id,
         name: String(sp.name ?? 'Spell'),
         level: Math.max(0, Math.min(9, parseIntSafe(sp.level as number, 0))),
         school: mapSchool(String(sp.school ?? 'Evocation')),
@@ -688,6 +772,12 @@ function parseCharacterCraftCharacter(
         sourceClass: sp.sourceClass ? String(sp.sourceClass) : undefined,
       });
     }
+  }
+  if (
+    char.spellcasting.concentratingSpellId &&
+    !char.spellcasting.spells.some((s) => s.id === char.spellcasting.concentratingSpellId)
+  ) {
+    char.spellcasting.concentratingSpellId = null;
   }
 
   if (Array.isArray(json.inventory)) {

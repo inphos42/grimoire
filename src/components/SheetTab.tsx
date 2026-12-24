@@ -336,10 +336,18 @@ export function SheetTab({
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
             <div className="min-w-0">
               <div className="text-xs font-medium text-[var(--text)]">Exhaustion</div>
-              <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums">
-                {character.exhaustion > 0
-                  ? `${exhPenalty} D20 · -${character.exhaustion * 5} ft`
-                  : 'None (2024 rules)'}
+              <div className="font-mono text-[11px] tabular-nums">
+                {character.exhaustion >= 6 ? (
+                  <span className="font-semibold text-[var(--crimson)]">
+                    Death (2024 rules)
+                  </span>
+                ) : character.exhaustion > 0 ? (
+                  <span className="text-[var(--muted)]">
+                    {exhPenalty} D20 · -{character.exhaustion * 5} ft
+                  </span>
+                ) : (
+                  <span className="text-[var(--muted)]">None (2024 rules)</span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -361,7 +369,12 @@ export function SheetTab({
               <span
                 className="font-mono text-base font-bold w-5 text-center tabular-nums"
                 style={{
-                  color: character.exhaustion > 0 ? 'var(--amber)' : 'var(--text)',
+                  color:
+                    character.exhaustion >= 6
+                      ? 'var(--crimson)'
+                      : character.exhaustion > 0
+                        ? 'var(--amber)'
+                        : 'var(--text)',
                 }}
               >
                 {character.exhaustion}
@@ -704,6 +717,7 @@ export function SheetTab({
                   onChange({
                     ...character,
                     ac: { ...character.ac, base: Number(e.target.value) || 0 },
+                    updatedAt: new Date().toISOString(),
                   })
                 }
                 className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
@@ -718,6 +732,7 @@ export function SheetTab({
                   onChange({
                     ...character,
                     ac: { ...character.ac, bonus: Number(e.target.value) || 0 },
+                    updatedAt: new Date().toISOString(),
                   })
                 }
                 className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
@@ -732,6 +747,7 @@ export function SheetTab({
                   onChange({
                     ...character,
                     ac: { ...character.ac, shield: Number(e.target.value) || 0 },
+                    updatedAt: new Date().toISOString(),
                   })
                 }
                 className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
@@ -746,6 +762,7 @@ export function SheetTab({
                 onChange({
                   ...character,
                   ac: { ...character.ac, addDex: e.target.checked },
+                  updatedAt: new Date().toISOString(),
                 })
               }
             />
@@ -763,6 +780,7 @@ export function SheetTab({
                       ...character.ac,
                       dexCap: e.target.value === 'none' ? null : Number(e.target.value),
                     },
+                    updatedAt: new Date().toISOString(),
                   })
                 }
                 className="codex-input w-full px-3 py-2 mt-1 text-sm"

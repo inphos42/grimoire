@@ -432,9 +432,14 @@ export function applyShortRest(
     hitDice: nextHitDice,
     hitDicePools: nextPools,
     deathSaves: nextHp > 0 ? { successes: 0, failures: 0 } : character.deathSaves,
-    resources: character.resources.map((r) =>
-      r.recharge === 'Short' ? { ...r, current: r.max } : r
-    ),
+    resources: character.resources.map((r) => {
+      if (r.recharge !== 'Short') return r;
+      if (r.shortRestRecovery !== undefined) {
+        const gain = Math.max(0, Math.floor(r.shortRestRecovery));
+        return { ...r, current: Math.min(r.max, r.current + gain) };
+      }
+      return { ...r, current: r.max };
+    }),
     spellcasting: {
       ...character.spellcasting,
       pactMagic: {
@@ -448,6 +453,7 @@ export function applyShortRest(
 
 /**
  * D&D 2024 Long Rest rules:
+ * - Requires at least 1 HP to start/gain the benefit of a Long Rest.
  * - Restores all HP and ALL Hit Dice across all pools (2024 PHB update).
  * - Restores all spell slots and Pact Magic slots.
  * - Restores Short, Long, and Daily resources.
@@ -458,6 +464,9 @@ export function applyLongRest(
   character: Character,
   clock: Clock = systemClock
 ): Character {
+  if (character.hp.current <= 0) {
+    return character;
+  }
   const restoredPools = character.hitDicePools?.map((p) => ({ ...p, current: p.max }));
   return {
     ...character,

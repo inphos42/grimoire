@@ -20,6 +20,7 @@ import {
   applyLongRest,
   applyShortRest,
   createEmptyCharacter,
+  getExhaustionD20Penalty,
 } from './engine/rules';
 import { getCharacterClasses, normalizeCharacter } from './engine/multiclass';
 import {
@@ -130,11 +131,44 @@ export default function App() {
     };
   }, []);
 
-  // Persist changes
+  // Persist character changes (debounced to avoid rewriting IndexedDB on every keystroke)
+  const latestCharactersRef = useRef<Character[]>(characters);
+  const saveCharactersTimerRef = useRef<number | null>(null);
+  latestCharactersRef.current = characters;
+
   useEffect(() => {
     if (!hydrated) return;
-    void saveCharacters(characters);
+    if (saveCharactersTimerRef.current) {
+      window.clearTimeout(saveCharactersTimerRef.current);
+    }
+    saveCharactersTimerRef.current = window.setTimeout(() => {
+      saveCharactersTimerRef.current = null;
+      void saveCharacters(latestCharactersRef.current);
+    }, 250);
+    return () => {
+      if (saveCharactersTimerRef.current) {
+        window.clearTimeout(saveCharactersTimerRef.current);
+        saveCharactersTimerRef.current = null;
+      }
+    };
   }, [characters, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const flushCharacters = () => {
+      if (saveCharactersTimerRef.current) {
+        window.clearTimeout(saveCharactersTimerRef.current);
+        saveCharactersTimerRef.current = null;
+        void saveCharacters(latestCharactersRef.current);
+      }
+    };
+    window.addEventListener('pagehide', flushCharacters);
+    window.addEventListener('beforeunload', flushCharacters);
+    return () => {
+      window.removeEventListener('pagehide', flushCharacters);
+      window.removeEventListener('beforeunload', flushCharacters);
+    };
+  }, [hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -180,8 +214,10 @@ export default function App() {
 
   const handleRollFormula = useCallback(
     (formula: string, label?: string) => {
-      const isD20 = /1?d20/i.test(formula) && !/kh|kl/i.test(formula);
-      const exh = isD20 && applyExhaustionToRolls ? -2 * activeCharacter.exhaustion : 0;
+      const isD20 = /(?:^|[^\d])1?d20(?![\d])/i.test(formula) && !/kh|kl/i.test(formula);
+      const exh = isD20 && applyExhaustionToRolls
+        ? getExhaustionD20Penalty(activeCharacter.exhaustion)
+        : 0;
       const res = rollExpression(formula, {
         label,
         mode: isD20 ? rollMode : 'normal',
@@ -457,6 +493,10 @@ export default function App() {
           notify(summary);
         }}
         onConfirmLongRest={() => {
+          if (activeCharacter.hp.current <= 0) {
+            notify('Cannot take a Long Rest at 0 HP (2024 PHB requires at least 1 HP).');
+            return;
+          }
           updateActiveCharacter(applyLongRest(activeCharacter));
           notify('Long Rest complete: HP, all Hit Dice, slots, and resources restored.');
         }}

@@ -15,7 +15,7 @@ export const STARTER_CHARACTERS: Character[] = [
     xp: 6500,
     hp: { current: 44, max: 49, temp: 0 },
     hitDice: { die: 10, current: 5, max: 5 },
-    ac: { base: 18, addDex: false, dexCap: 0, bonus: 0, shield: 0 },
+    ac: { base: 18, addDex: false, dexCap: 0, bonus: 1, shield: 0 },
     baseSpeed: 30,
     initiativeBonus: 0,
     heroicInspiration: true,
@@ -94,6 +94,7 @@ export const STARTER_CHARACTERS: Character[] = [
         current: 3,
         max: 3,
         recharge: 'Short',
+        shortRestRecovery: 1,
         notes: 'Bonus Action: regain 1d10 + 5 HP (regain 1 use on Short Rest; all on Long Rest).',
       },
       {
@@ -202,7 +203,7 @@ export const STARTER_CHARACTERS: Character[] = [
         equipped: true,
         requiresAttunement: true,
         attuned: true,
-        notes: '+1 to AC and Saving Throws (toggle bonus in AC panel if desired).',
+        notes: '+1 to AC (applied in AC bonus) and +1 to Saving Throws (apply manually on saves).',
       },
       {
         id: 'inv-aldric-4',
@@ -328,7 +329,7 @@ export const STARTER_CHARACTERS: Character[] = [
       },
       {
         id: 'res-lyra-2',
-        name: 'Fey Step / Misty Step (Free)',
+        name: 'Misty Step (Free)',
         current: 1,
         max: 1,
         recharge: 'Long',
@@ -598,7 +599,7 @@ export const STARTER_CHARACTERS: Character[] = [
     alignment: 'Chaotic Neutral',
     level: 5,
     xp: 6500,
-    hp: { current: 38, max: 38, temp: 8 },
+    hp: { current: 38, max: 38, temp: 9 },
     hitDice: { die: 8, current: 5, max: 5 },
     ac: { base: 12, addDex: true, dexCap: null, bonus: 0, shield: 0 },
     baseSpeed: 30,
@@ -694,7 +695,7 @@ export const STARTER_CHARACTERS: Character[] = [
       },
       {
         id: 'feat-torin-3',
-        name: 'Fiendish Resilience / Resistance',
+        name: 'Fiendish Legacy (Infernal)',
         source: 'Tiefling (Infernal)',
         actionType: 'Passive',
         description: 'Resistance to Fire damage; knows Fire Bolt, Hellish Rebuke, and Darkness.',

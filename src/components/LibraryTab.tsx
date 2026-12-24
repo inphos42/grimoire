@@ -356,7 +356,9 @@ export function LibraryTab({
               Import &amp; Export
             </h2>
             <p className="text-xs text-[var(--muted)] mt-0.5">
-              Auto-detects Fight Club 5e XML and Character Craft 5.5e JSON.
+              Auto-detects Fight Club 5e XML and Character Craft 5.5e JSON. Use{' '}
+              <strong className="text-[var(--text)]">Export JSON</strong> for full backups; XML omits
+              skills, slots, resources, and conditions.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

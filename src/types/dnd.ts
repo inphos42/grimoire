@@ -155,6 +155,7 @@ export interface ResourceTracker {
   current: number;
   max: number;
   recharge: RechargeType;
+  shortRestRecovery?: number; // if set for Short recharge, regain up to this many uses on Short Rest instead of all
   notes?: string;
 }
 

@@ -186,11 +186,18 @@ export function RestModal({
                 </li>
               )}
               {shortResources.length > 0 ? (
-                shortResources.map((r) => (
-                  <li key={r.id}>
-                    {r.name} ({r.current} → {r.max})
-                  </li>
-                ))
+                shortResources.map((r) => {
+                  const nextVal =
+                    r.shortRestRecovery !== undefined
+                      ? Math.min(r.max, r.current + Math.max(0, Math.floor(r.shortRestRecovery)))
+                      : r.max;
+                  return (
+                    <li key={r.id}>
+                      {r.name} ({r.current} → {nextVal}
+                      {r.shortRestRecovery !== undefined ? `, +${r.shortRestRecovery} on Short Rest` : ''})
+                    </li>
+                  );
+                })
               ) : (
                 <li>No short-rest class resources tracked.</li>
               )}
@@ -200,6 +207,8 @@ export function RestModal({
       </Modal>
     );
   }
+
+  const cannotLongRest = character.hp.current <= 0;
 
   return (
     <Modal
@@ -214,11 +223,12 @@ export function RestModal({
           </button>
           <button
             type="button"
+            disabled={cannotLongRest}
             onClick={() => {
               onConfirmLongRest();
               onClose();
             }}
-            className="codex-btn-primary px-4 py-2 text-sm inline-flex items-center gap-2"
+            className="codex-btn-primary px-4 py-2 text-sm inline-flex items-center gap-2 disabled:opacity-40"
           >
             <Moon className="w-4 h-4" />
             Take Long Rest
@@ -227,6 +237,12 @@ export function RestModal({
       }
     >
       <div className="space-y-3 text-sm text-[var(--muted)]">
+        {cannotLongRest && (
+          <div className="codex-elevated p-3 border border-[var(--crimson)]/50 text-xs text-[var(--crimson)]">
+            A character must have at least <strong>1 HP</strong> to begin a Long Rest (2024 PHB).
+            Stabilize and heal first.
+          </div>
+        )}
         <p className="text-[var(--text)]">
           Taking a Long Rest applies the D&amp;D 2024 Player’s Handbook recovery rules:
         </p>

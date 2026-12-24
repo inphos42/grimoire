@@ -210,6 +210,49 @@ describe('D&D 2024 rules engine (Chicago-style state & invariant tests)', () => 
     assert.equal(rested.updatedAt, '2026-12-24T23:00:00.000Z');
   });
 
+  it('restores only shortRestRecovery uses on Short Rest when specified (2024 Second Wind)', () => {
+    const clock = createStubClock('2026-12-24T17:00:00.000Z');
+    const fighter = aCharacter()
+      .withHp(25, 49, 0)
+      .withResources([
+        aResource({
+          id: 'sw',
+          name: 'Second Wind',
+          current: 0,
+          max: 3,
+          recharge: 'Short',
+          shortRestRecovery: 1,
+        }),
+        aResource({ id: 'as', name: 'Action Surge', current: 0, max: 1, recharge: 'Short' }),
+      ])
+      .build();
+
+    const once = applyShortRest(fighter, 0, 0, clock.clock);
+    assert.equal(once.resources[0].current, 1);
+    assert.equal(once.resources[1].current, 1);
+
+    const twice = applyShortRest(once, 0, 0, clock.clock);
+    assert.equal(twice.resources[0].current, 2);
+
+    const afterLong = applyLongRest(twice, clock.clock);
+    assert.equal(afterLong.resources[0].current, 3);
+  });
+
+  it('refuses Long Rest when character is at 0 HP (2024 PHB requires at least 1 HP)', () => {
+    const clock = createStubClock('2026-12-24T23:30:00.000Z');
+    const dying = aCharacter()
+      .withHp(0, 40, 0)
+      .withDeathSaves(1, 2)
+      .withExhaustion(2)
+      .build();
+
+    const after = applyLongRest(dying, clock.clock);
+    assert.equal(after, dying);
+    assert.equal(after.hp.current, 0);
+    assert.deepEqual(after.deathSaves, { successes: 1, failures: 2 });
+    assert.equal(after.exhaustion, 2);
+  });
+
   it('uses injected clock and idGenerator when creating a character via builder', () => {
     // Arrange
     const clock = createStubClock('2026-01-01T00:00:00.000Z');

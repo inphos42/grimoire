@@ -118,6 +118,34 @@ describe('2024 PHB Multiclassing Rules', () => {
     assert.deepStrictEqual(checkMulticlassPrerequisites([fighterEntry, monkEntry], dexFighter), [
       'Monk: requires DEX 13 & WIS 13 to multiclass.',
     ]);
+
+    // Duplicate class names emit only one warning per class
+    assert.deepStrictEqual(
+      checkMulticlassPrerequisites([fighterEntry, paladinEntry, createClassEntry('Paladin', 2)], dexFighter),
+      ['Paladin: requires STR 13 & CHA 13 to multiclass.']
+    );
+  });
+
+  it('rounds single-class Eldritch Knight and Arcane Trickster UP (level 3+) while multiclass rounds down', () => {
+    assert.strictEqual(getEffectiveCasterLevel([createClassEntry('Fighter', 2, 'Eldritch Knight')]), 0);
+    assert.strictEqual(getEffectiveCasterLevel([createClassEntry('Fighter', 3, 'Eldritch Knight')]), 1);
+    assert.strictEqual(getEffectiveCasterLevel([createClassEntry('Fighter', 4, 'Eldritch Knight')]), 2);
+    assert.strictEqual(getEffectiveCasterLevel([createClassEntry('Fighter', 7, 'Eldritch Knight')]), 3);
+    assert.strictEqual(getEffectiveCasterLevel([createClassEntry('Rogue', 13, 'Arcane Trickster')]), 5);
+    assert.strictEqual(getEffectiveCasterLevel([createClassEntry('Fighter', 19, 'Eldritch Knight')]), 7);
+
+    const ek7Slots = computeMulticlassSpellSlots([createClassEntry('Fighter', 7, 'Eldritch Knight')]);
+    assert.strictEqual(ek7Slots[1].max, 4);
+    assert.strictEqual(ek7Slots[2].max, 2);
+
+    // Multiclassed EK 4 rounds down: floor(4/3)=1 + Wizard 1 (1) = 2
+    assert.strictEqual(
+      getEffectiveCasterLevel([
+        createClassEntry('Fighter', 4, 'Eldritch Knight'),
+        createClassEntry('Wizard', 1),
+      ]),
+      2
+    );
   });
 
   it('resolves per-class spellcasting ability, DC, and attack bonus via sourceClass', () => {

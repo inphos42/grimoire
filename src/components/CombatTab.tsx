@@ -59,10 +59,16 @@ export function CombatTab({
   };
 
   const saveResource = (entry: ResourceTracker) => {
-    const exists = character.resources.some((r) => r.id === entry.id);
+    const max = Math.max(1, Math.floor(entry.max || 1));
+    const normalized: ResourceTracker = {
+      ...entry,
+      max,
+      current: Math.max(0, Math.min(max, Math.floor(entry.current || 0))),
+    };
+    const exists = character.resources.some((r) => r.id === normalized.id);
     const next = exists
-      ? character.resources.map((r) => (r.id === entry.id ? entry : r))
-      : [...character.resources, entry];
+      ? character.resources.map((r) => (r.id === normalized.id ? normalized : r))
+      : [...character.resources, normalized];
     onChange({ ...character, resources: next, updatedAt: new Date().toISOString() });
     setEditingResource(null);
   };
@@ -329,6 +335,7 @@ export function CombatTab({
                                     ? { ...r, current: available ? idx : idx + 1 }
                                     : r
                                 ),
+                                updatedAt: new Date().toISOString(),
                               })
                             }
                             aria-label={`${res.name} charge ${idx + 1}`}
@@ -520,6 +527,36 @@ export function CombatTab({
               />
             </label>
             <label className="block">
+              <span className="text-xs text-[var(--muted)]">Custom To-Hit (optional)</span>
+              <input
+                type="number"
+                placeholder="Auto"
+                value={editingAttack.customToHit ?? ''}
+                onChange={(e) =>
+                  setEditingAttack({
+                    ...editingAttack,
+                    customToHit: e.target.value === '' ? null : Number(e.target.value),
+                  })
+                }
+                className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs text-[var(--muted)]">Custom Damage Bonus (optional)</span>
+              <input
+                type="number"
+                placeholder="Auto"
+                value={editingAttack.damageBonus ?? ''}
+                onChange={(e) =>
+                  setEditingAttack({
+                    ...editingAttack,
+                    damageBonus: e.target.value === '' ? null : Number(e.target.value),
+                  })
+                }
+                className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
+              />
+            </label>
+            <label className="block">
               <span className="text-xs text-[var(--muted)]">Damage Dice</span>
               <input
                 type="text"
@@ -632,9 +669,16 @@ export function CombatTab({
               <input
                 type="number"
                 min={0}
+                max={editingResource.max}
                 value={editingResource.current}
                 onChange={(e) =>
-                  setEditingResource({ ...editingResource, current: Number(e.target.value) || 0 })
+                  setEditingResource({
+                    ...editingResource,
+                    current: Math.max(
+                      0,
+                      Math.min(editingResource.max, Number(e.target.value) || 0)
+                    ),
+                  })
                 }
                 className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
               />
@@ -645,12 +689,14 @@ export function CombatTab({
                 type="number"
                 min={1}
                 value={editingResource.max}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextMax = Math.max(1, Number(e.target.value) || 1);
                   setEditingResource({
                     ...editingResource,
-                    max: Math.max(1, Number(e.target.value) || 1),
-                  })
-                }
+                    max: nextMax,
+                    current: Math.min(editingResource.current, nextMax),
+                  });
+                }}
                 className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
               />
             </label>

@@ -92,6 +92,18 @@ describe('dice engine (London-style collaborator verification)', () => {
     assert.equal(disRes.total, 4);
   });
 
+  it('clamps out-of-range exhaustion levels in rollD20Check via shared rules helper', () => {
+    const highStub = createStubRng([15]);
+    const high = rollD20Check('Check', 0, { exhaustion: 9, deps: { rng: highStub.rng } });
+    assert.equal(high.exhaustionPenalty, -12);
+    assert.equal(high.total, 3);
+
+    const negStub = createStubRng([15]);
+    const neg = rollD20Check('Check', 0, { exhaustion: -2, deps: { rng: negStub.rng } });
+    assert.equal(neg.exhaustionPenalty, 0);
+    assert.equal(neg.total, 15);
+  });
+
   it('clamps each Hit Die recovery roll to at least 1 HP', () => {
     const { rng, calls } = createStubRng([1, 5]);
     const recovery = rollHitDiceRecovery(8, 2, -2, { rng });

@@ -7,7 +7,7 @@ import {
   type IdGenerator,
   type RandomSource,
 } from './ports';
-import { EXHAUSTION_D20_PENALTY_PER_LEVEL, formatMod } from './rules';
+import { formatMod, getExhaustionD20Penalty } from './rules';
 
 export interface DiceDependencies {
   rng?: RandomSource;
@@ -274,7 +274,7 @@ export function rollD20Check(
   }
 ): DiceRollResult {
   const exhaustionPenalty = options?.exhaustion
-    ? -EXHAUSTION_D20_PENALTY_PER_LEVEL * options.exhaustion
+    ? getExhaustionD20Penalty(options.exhaustion)
     : 0;
   const formula = modifier === 0 ? '1d20' : `1d20${modifier > 0 ? '+' : ''}${modifier}`;
   return rollExpression(formula, {

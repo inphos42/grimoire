@@ -195,10 +195,13 @@ export function getTotalClassLevel(classes: ClassEntry[]): number {
  * D&D 2024 PHB Effective Caster Level:
  * - Full casters (Bard, Cleric, Druid, Sorcerer, Wizard): full level
  * - Half casters (Paladin, Ranger, Artificer): half level, ROUNDED UP (2024 PHB rule)
- * - Third casters (Eldritch Knight, Arcane Trickster): level / 3, rounded down
+ * - Third casters (Eldritch Knight, Arcane Trickster):
+ *   - Single-class (level 3+): level / 3, ROUNDED UP (2024 PHB class table)
+ *   - Multiclass: level / 3, rounded down
  * - Pact Magic (Warlock): excluded (tracked separately)
  */
 export function getEffectiveCasterLevel(classes: ClassEntry[]): number {
+  const isSingleClass = classes.filter((c) => Math.max(0, Math.floor(c.level || 0)) > 0).length === 1;
   let total = 0;
   for (const entry of classes) {
     const lvl = Math.max(0, Math.floor(entry.level || 0));
@@ -206,7 +209,9 @@ export function getEffectiveCasterLevel(classes: ClassEntry[]): number {
     const tier = getClassCasterTier(entry);
     if (tier === 'full') total += lvl;
     else if (tier === 'half') total += Math.ceil(lvl / 2);
-    else if (tier === 'third') total += Math.floor(lvl / 3);
+    else if (tier === 'third') {
+      total += isSingleClass ? (lvl >= 3 ? Math.ceil(lvl / 3) : 0) : Math.floor(lvl / 3);
+    }
   }
   return clamp(total, 0, 20);
 }
@@ -297,9 +302,11 @@ export function checkMulticlassPrerequisites(
 ): string[] {
   if (classes.length <= 1) return [];
   const warnings: string[] = [];
+  const seen = new Set<string>();
   for (const entry of classes) {
     const rule = lookupClassRule(entry.name);
-    if (!rule) continue;
+    if (!rule || seen.has(rule.name)) continue;
+    seen.add(rule.name);
     if (!rule.meetsPrerequisite(abilities)) {
       warnings.push(`${rule.name}: requires ${rule.prerequisiteLabel} to multiclass.`);
     }

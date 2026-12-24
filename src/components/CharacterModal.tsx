@@ -9,6 +9,7 @@ import {
   createClassEntry,
   formatHitDiceSummary,
   getCharacterClasses,
+  getDefaultSpellcastingAbility,
   getEffectiveCasterLevel,
   getTotalClassLevel,
   getWarlockLevel,
@@ -60,6 +61,17 @@ export function CharacterModal({
   const warlockLevel = getWarlockLevel(draftClasses);
   const pactMagic = getWarlockPactMagic(warlockLevel);
   const prereqWarnings = checkMulticlassPrerequisites(draftClasses, draft.abilities);
+  const duplicateClassNames = (() => {
+    const seen = new Set<string>();
+    const dupes = new Set<string>();
+    for (const c of draftClasses) {
+      const norm = c.name.trim().toLowerCase();
+      if (!norm) continue;
+      if (seen.has(norm)) dupes.add(c.name.trim());
+      else seen.add(norm);
+    }
+    return Array.from(dupes);
+  })();
 
   const updateClassRow = (id: string, patch: Partial<ClassEntry>) => {
     setDraftClasses((prev) =>
@@ -91,21 +103,31 @@ export function CharacterModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.name.trim()) return;
+    if (!draft.name.trim() || duplicateClassNames.length > 0) return;
     const sanitizedClasses = draftClasses.map((c) => ({
       ...c,
       name: c.name.trim() || 'Fighter',
       subclass: c.subclass.trim(),
       level: Math.max(1, Math.min(20, Math.floor(c.level || 1))),
     }));
+    const defaultCreateAbility =
+      mode === 'create'
+        ? sanitizedClasses.map((c) => getDefaultSpellcastingAbility(c)).find(Boolean)
+        : undefined;
+    const nextDraft = defaultCreateAbility
+      ? {
+          ...draft,
+          spellcasting: { ...draft.spellcasting, ability: defaultCreateAbility },
+        }
+      : draft;
     const synced = syncCharacterClasses(
       {
-        ...draft,
-        name: draft.name.trim(),
+        ...nextDraft,
+        name: nextDraft.name.trim(),
         hp: {
-          ...draft.hp,
-          max: Math.max(1, draft.hp.max || 1),
-          current: Math.min(Math.max(1, draft.hp.max || 1), Math.max(0, draft.hp.current)),
+          ...nextDraft.hp,
+          max: Math.max(1, nextDraft.hp.max || 1),
+          current: Math.min(Math.max(1, nextDraft.hp.max || 1), Math.max(0, nextDraft.hp.current)),
         },
         updatedAt: new Date().toISOString(),
       },
@@ -128,7 +150,12 @@ export function CharacterModal({
           <button type="button" onClick={onClose} className="codex-btn-ghost px-4 py-2 text-sm">
             Cancel
           </button>
-          <button type="submit" form="character-profile-form" className="codex-btn-primary px-4 py-2 text-sm">
+          <button
+            type="submit"
+            form="character-profile-form"
+            disabled={duplicateClassNames.length > 0}
+            className="codex-btn-primary px-4 py-2 text-sm disabled:opacity-40"
+          >
             {mode === 'create' ? 'Create Character' : 'Save Changes'}
           </button>
         </>
@@ -236,6 +263,16 @@ export function CharacterModal({
               <option key={name} value={name} />
             ))}
           </datalist>
+
+          {duplicateClassNames.length > 0 && (
+            <div className="flex items-start gap-2 text-xs text-[var(--crimson)]">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>
+                Duplicate class {duplicateClassNames.length === 1 ? 'name' : 'names'}:{' '}
+                {duplicateClassNames.join(', ')}. Combine levels into a single row instead.
+              </span>
+            </div>
+          )}
 
           <div className="space-y-2.5">
             {draftClasses.map((cls, idx) => (
