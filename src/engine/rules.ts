@@ -534,6 +534,20 @@ export function createEmptyCharacter(
   };
 }
 
+/** Allows only root-relative paths or http(s) URLs for character portraits. */
+export function isSafeImageUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function uid(prefix = 'id'): string {
   return defaultIdGenerator.next(prefix);
 }

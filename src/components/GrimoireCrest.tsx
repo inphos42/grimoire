@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { isSafeImageUrl } from '../engine/rules';
 
 export function GrimoireCrest({ className = 'w-7 h-7' }: { className?: string }) {
   return (
@@ -41,6 +42,11 @@ export function CharacterAvatar({
   sizeClass?: string;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [portraitUrl]);
+
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -48,7 +54,7 @@ export function CharacterAvatar({
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('');
 
-  if (portraitUrl && !failed) {
+  if (isSafeImageUrl(portraitUrl) && !failed) {
     return (
       <img
         src={portraitUrl}
