@@ -1,0 +1,1022 @@
+import type {
+  AbilityKey,
+  Character,
+  CompendiumCategory,
+  CompendiumEntry,
+  ImportPreview,
+  ItemCategory,
+  SkillKey,
+  SpellSchool,
+  WeaponMastery,
+} from '../types/dnd';
+import {
+  browserXmlParser,
+  defaultIdGenerator,
+  systemClock,
+  type Clock,
+  type IdGenerator,
+  type XmlParser,
+} from './ports';
+import {
+  clampLevel,
+  createEmptyCharacter,
+  getArmorClass,
+  SKILLS,
+} from './rules';
+
+export interface ImportDependencies {
+  xmlParser?: XmlParser;
+  clock?: Clock;
+  idGenerator?: IdGenerator;
+}
+
+const SCHOOL_MAP: Record<string, SpellSchool> = {
+  A: 'Abjuration',
+  C: 'Conjuration',
+  D: 'Divination',
+  EN: 'Enchantment',
+  EV: 'Evocation',
+  I: 'Illusion',
+  N: 'Necromancy',
+  T: 'Transmutation',
+  ABJURATION: 'Abjuration',
+  CONJURATION: 'Conjuration',
+  DIVINATION: 'Divination',
+  ENCHANTMENT: 'Enchantment',
+  EVOCATION: 'Evocation',
+  ILLUSION: 'Illusion',
+  NECROMANCY: 'Necromancy',
+  TRANSMUTATION: 'Transmutation',
+};
+
+function mapSchool(raw: string | null | undefined): SpellSchool {
+  if (!raw) return 'Evocation';
+  return SCHOOL_MAP[raw.trim().toUpperCase()] ?? 'Evocation';
+}
+
+function mapItemCategory(raw: string | null | undefined): ItemCategory {
+  if (!raw) return 'Adventuring Gear';
+  const v = raw.toLowerCase();
+  if (v === 'w' || v === 'm' || v === 'r' || v.includes('weapon')) return 'Weapon';
+  if (v === 'la' || v === 'ma' || v === 'ha' || v.includes('armor')) return 'Armor';
+  if (v === 's' || v.includes('shield')) return 'Shield';
+  if (v === 'p' || v.includes('potion') || v.includes('consumable')) return 'Consumable';
+  if (v.includes('magic') || v === 'wd' || v === 'rg' || v === 'rd' || v === 'st') return 'Magic Item';
+  if (v.includes('tool')) return 'Tool';
+  if (v === '$' || v.includes('treasure')) return 'Treasure';
+  return 'Adventuring Gear';
+}
+
+function mapSkillKey(raw: string): SkillKey | null {
+  const norm = raw.toLowerCase().replace(/[^a-z]/g, '');
+  const found = SKILLS.find((s) => s.key.toLowerCase() === norm || s.label.toLowerCase().replace(/[^a-z]/g, '') === norm);
+  return found?.key ?? null;
+}
+
+function getChildText(parent: Element, tag: string): string {
+  return parent.querySelector(`:scope > ${tag}`)?.textContent?.trim() ?? '';
+}
+
+function getAllChildText(parent: Element, tag: string): string[] {
+  return Array.from(parent.querySelectorAll(`:scope > ${tag}`))
+    .map((el) => el.textContent?.trim() ?? '')
+    .filter(Boolean);
+}
+
+function parseIntSafe(val: string | number | undefined | null, fallback = 0): number {
+  if (typeof val === 'number' && !Number.isNaN(val)) return Math.floor(val);
+  const parsed = parseInt(String(val ?? ''), 10);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function parseFloatSafe(val: string | number | undefined | null, fallback = 0): number {
+  if (typeof val === 'number' && !Number.isNaN(val)) return val;
+  const parsed = parseFloat(String(val ?? ''));
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function parseFightClubCharacter(
+  doc: Document,
+  deps: Required<Pick<ImportDependencies, 'clock' | 'idGenerator'>>
+): ImportPreview {
+  const warnings: string[] = [];
+  const charEls = Array.from(doc.querySelectorAll('character'));
+  const characters: Character[] = [];
+
+  for (const el of charEls) {
+    const name = getChildText(el, 'name') || 'Imported Hero';
+    const species = getChildText(el, 'race') || getChildText(el, 'species') || 'Human';
+    const background = getChildText(el, 'background') || 'Adventurer';
+    const alignment = getChildText(el, 'alignment') || 'Neutral';
+    const xp = parseIntSafe(getChildText(el, 'xp'), 0);
+
+    // Class parsing
+    const classEl = el.querySelector(':scope > class');
+    const className = classEl ? getChildText(classEl, 'name') || 'Fighter' : getChildText(el, 'class') || 'Fighter';
+    const subclass = classEl ? getChildText(classEl, 'subclass') : '';
+    const level = clampLevel(parseIntSafe(classEl ? getChildText(classEl, 'level') : getChildText(el, 'level'), 1));
+
+    // Abilities
+    const abText = getChildText(el, 'abilities');
+    const abilities = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+    if (abText) {
+      const nums = abText.split(',').map((s) => parseIntSafe(s, 10));
+      if (nums.length >= 6) {
+        abilities.str = nums[0];
+        abilities.dex = nums[1];
+        abilities.con = nums[2];
+        abilities.int = nums[3];
+        abilities.wis = nums[4];
+        abilities.cha = nums[5];
+      } else {
+        warnings.push(`${name}: Expected 6 comma-separated ability scores, found ${nums.length}.`);
+      }
+    } else {
+      abilities.str = parseIntSafe(getChildText(el, 'str'), 10);
+      abilities.dex = parseIntSafe(getChildText(el, 'dex'), 10);
+      abilities.con = parseIntSafe(getChildText(el, 'con'), 10);
+      abilities.int = parseIntSafe(getChildText(el, 'int'), 10);
+      abilities.wis = parseIntSafe(getChildText(el, 'wis'), 10);
+      abilities.cha = parseIntSafe(getChildText(el, 'cha'), 10);
+    }
+
+    const hpMaxRaw = getChildText(el, 'hpMax') || getChildText(el, 'hp');
+    const hpMax = Math.max(1, parseIntSafe(hpMaxRaw, 10));
+    if (!hpMaxRaw) warnings.push(`${name}: Missing max HP in XML; defaulted to 10.`);
+    const hpCurrent = Math.max(0, Math.min(hpMax, parseIntSafe(getChildText(el, 'hpCurrent') || hpMaxRaw, hpMax)));
+    const hpTemp = Math.max(0, parseIntSafe(getChildText(el, 'hpTemp'), 0));
+
+    const acTotal = parseIntSafe(getChildText(el, 'ac'), 10);
+    const speed = parseIntSafe(getChildText(el, 'speed'), 30);
+    const hdDie = parseIntSafe(getChildText(el, 'hd'), 8) || 8;
+
+    const saves = { str: false, dex: false, con: false, int: false, wis: false, cha: false };
+    getChildText(el, 'saves')
+      .split(',')
+      .map((s) => s.trim().toLowerCase().slice(0, 3))
+      .forEach((k) => {
+        if (k in saves) saves[k as AbilityKey] = true;
+      });
+
+    const char = createEmptyCharacter(
+      {
+        id: deps.idGenerator.next('imp-fc'),
+        name,
+        species,
+        className,
+        subclass,
+        background,
+        alignment,
+        level,
+        xp,
+        hp: { current: hpCurrent, max: hpMax, temp: hpTemp },
+        hitDice: { die: hdDie, current: level, max: level },
+        ac: { base: acTotal, addDex: false, dexCap: 0, bonus: 0, shield: 0 },
+        baseSpeed: speed,
+        abilities,
+        saves,
+        notes: getChildText(el, 'notes') || '',
+        backstory: getChildText(el, 'backstory') || '',
+      },
+      deps
+    );
+
+    // Skills
+    for (const sEl of Array.from(el.querySelectorAll(':scope > skill'))) {
+      const sk = mapSkillKey(getChildText(sEl, 'name'));
+      if (sk) {
+        const prof = parseIntSafe(getChildText(sEl, 'proficiency'), 1);
+        char.skills[sk] = prof >= 2 ? 'expertise' : prof === 1 ? 'proficient' : 'none';
+      }
+    }
+
+    // Weapons / Attacks
+    for (const aEl of Array.from(el.querySelectorAll(':scope > weapon, :scope > attack'))) {
+      const aName = getChildText(aEl, 'name');
+      if (!aName) continue;
+      char.attacks.push({
+        id: deps.idGenerator.next('atk'),
+        name: aName,
+        ability: 'str',
+        proficient: true,
+        magicBonus: parseIntSafe(getChildText(aEl, 'magic'), 0),
+        customToHit: getChildText(aEl, 'toHit') ? parseIntSafe(getChildText(aEl, 'toHit')) : null,
+        damageDice: getChildText(aEl, 'dmg1') || getChildText(aEl, 'damage') || '1d6',
+        damageType: getChildText(aEl, 'damageType') || 'Slashing',
+        range: getChildText(aEl, 'range') || '5 ft',
+        properties: getChildText(aEl, 'property') || '',
+        mastery: (getChildText(aEl, 'mastery') as WeaponMastery) || 'None',
+      });
+    }
+
+    // Spells
+    for (const spEl of Array.from(el.querySelectorAll(':scope > spell'))) {
+      const spName = getChildText(spEl, 'name');
+      if (!spName) continue;
+      const lvl = Math.max(0, Math.min(9, parseIntSafe(getChildText(spEl, 'level'), 0)));
+      char.spellcasting.spells.push({
+        id: deps.idGenerator.next('sp'),
+        name: spName,
+        level: lvl,
+        school: mapSchool(getChildText(spEl, 'school')),
+        castingTime: getChildText(spEl, 'time') || 'Action',
+        range: getChildText(spEl, 'range') || '60 ft',
+        components: getChildText(spEl, 'components') || 'V, S',
+        duration: getChildText(spEl, 'duration') || 'Instantaneous',
+        concentration: /concentration/i.test(getChildText(spEl, 'duration')),
+        ritual: getChildText(spEl, 'ritual').toUpperCase() === 'YES',
+        prepared: true,
+        description: getAllChildText(spEl, 'text').join('\n\n'),
+        damageFormula: getChildText(spEl, 'roll') || undefined,
+      });
+    }
+
+    // Items
+    for (const iEl of Array.from(el.querySelectorAll(':scope > item'))) {
+      const iName = getChildText(iEl, 'name');
+      if (!iName) continue;
+      char.inventory.push({
+        id: deps.idGenerator.next('inv'),
+        name: iName,
+        category: mapItemCategory(getChildText(iEl, 'type')),
+        qty: Math.max(1, parseIntSafe(getChildText(iEl, 'qty') || getChildText(iEl, 'quantity'), 1)),
+        weight: parseFloatSafe(getChildText(iEl, 'weight'), 0),
+        value: parseFloatSafe(getChildText(iEl, 'value'), 0),
+        equipped: getChildText(iEl, 'equipped').toLowerCase() === 'yes' || getChildText(iEl, 'equipped') === 'true',
+        requiresAttunement: /attune/i.test(getChildText(iEl, 'text')),
+        attuned: false,
+        notes: getAllChildText(iEl, 'text').join(' '),
+      });
+    }
+
+    // Features
+    for (const fEl of Array.from(el.querySelectorAll(':scope > feat, :scope > feature'))) {
+      const fName = getChildText(fEl, 'name');
+      if (!fName) continue;
+      char.features.push({
+        id: deps.idGenerator.next('feat'),
+        name: fName,
+        source: getChildText(fEl, 'source') || 'Imported',
+        actionType: 'Passive',
+        description: getAllChildText(fEl, 'text').join('\n\n'),
+      });
+    }
+
+    // Coins
+    const coinsEl = el.querySelector(':scope > coins');
+    if (coinsEl) {
+      char.coins = {
+        cp: parseIntSafe(getChildText(coinsEl, 'cp'), 0),
+        sp: parseIntSafe(getChildText(coinsEl, 'sp'), 0),
+        ep: parseIntSafe(getChildText(coinsEl, 'ep'), 0),
+        gp: parseIntSafe(getChildText(coinsEl, 'gp'), 0),
+        pp: parseIntSafe(getChildText(coinsEl, 'pp'), 0),
+      };
+    }
+
+    characters.push(char);
+  }
+
+  return {
+    format: 'fight-club-character',
+    formatLabel: 'Fight Club 5e XML (Character)',
+    characters,
+    compendiumEntries: [],
+    warnings,
+  };
+}
+
+function parseFightClubCompendium(
+  doc: Document,
+  deps: Required<Pick<ImportDependencies, 'idGenerator'>>
+): ImportPreview {
+  const warnings: string[] = [];
+  const entries: CompendiumEntry[] = [];
+
+  for (const sp of Array.from(doc.querySelectorAll('compendium > spell'))) {
+    const name = getChildText(sp, 'name');
+    if (!name) continue;
+    const level = Math.max(0, Math.min(9, parseIntSafe(getChildText(sp, 'level'), 0)));
+    const school = mapSchool(getChildText(sp, 'school'));
+    const text = getAllChildText(sp, 'text').join('\n\n');
+    const roll = getChildText(sp, 'roll') || undefined;
+    entries.push({
+      id: deps.idGenerator.next('fc-sp'),
+      name,
+      category: 'Spells',
+      subtitle: `${level === 0 ? 'Cantrip' : `Level ${level}`} · ${school}`,
+      summary: text.slice(0, 220) || 'Imported spell.',
+      source: 'Fight Club XML',
+      spellData: {
+        name,
+        level,
+        school,
+        castingTime: getChildText(sp, 'time') || 'Action',
+        range: getChildText(sp, 'range') || '60 ft',
+        components: getChildText(sp, 'components') || 'V, S',
+        duration: getChildText(sp, 'duration') || 'Instantaneous',
+        concentration: /concentration/i.test(getChildText(sp, 'duration')),
+        ritual: getChildText(sp, 'ritual').toUpperCase() === 'YES',
+        prepared: true,
+        description: text,
+        damageFormula: roll,
+      },
+    });
+  }
+
+  for (const it of Array.from(doc.querySelectorAll('compendium > item'))) {
+    const name = getChildText(it, 'name');
+    if (!name) continue;
+    const text = getAllChildText(it, 'text').join('\n\n');
+    const category = mapItemCategory(getChildText(it, 'type'));
+    entries.push({
+      id: deps.idGenerator.next('fc-it'),
+      name,
+      category: 'Items',
+      subtitle: `${category} · ${getChildText(it, 'weight') || '0'} lb`,
+      summary: text.slice(0, 220) || 'Imported item.',
+      source: 'Fight Club XML',
+      itemData: {
+        name,
+        category,
+        qty: 1,
+        weight: parseFloatSafe(getChildText(it, 'weight'), 0),
+        value: parseFloatSafe(getChildText(it, 'value'), 0),
+        equipped: false,
+        requiresAttunement: /attune/i.test(text),
+        attuned: false,
+        notes: text,
+      },
+    });
+  }
+
+  for (const ft of Array.from(doc.querySelectorAll('compendium > feat'))) {
+    const name = getChildText(ft, 'name');
+    if (!name) continue;
+    const text = getAllChildText(ft, 'text').join('\n\n');
+    entries.push({
+      id: deps.idGenerator.next('fc-ft'),
+      name,
+      category: 'Feats',
+      subtitle: 'Feat',
+      summary: text.slice(0, 220) || 'Imported feat.',
+      source: 'Fight Club XML',
+      featureData: {
+        name,
+        source: 'Imported Feat',
+        actionType: 'Passive',
+        description: text,
+      },
+    });
+  }
+
+  for (const mon of Array.from(doc.querySelectorAll('compendium > monster'))) {
+    const name = getChildText(mon, 'name');
+    if (!name) continue;
+    const cr = getChildText(mon, 'cr') || '?';
+    const ac = getChildText(mon, 'ac') || '?';
+    const hp = getChildText(mon, 'hp') || '?';
+    const type = getChildText(mon, 'type') || 'Creature';
+    entries.push({
+      id: deps.idGenerator.next('fc-mon'),
+      name,
+      category: 'Monsters',
+      subtitle: `${type} · CR ${cr} · AC ${ac} · HP ${hp}`,
+      summary: getAllChildText(mon, 'description').join(' ').slice(0, 220) || `CR ${cr} monster imported from XML.`,
+      source: 'Fight Club XML',
+      stats: { 'AC / HP': `${ac} / ${hp}`, Speed: getChildText(mon, 'speed') || '30 ft', CR: cr },
+    });
+  }
+
+  if (entries.length === 0) {
+    warnings.push('No recognized <spell>, <item>, <feat>, or <monster> nodes found inside <compendium>.');
+  }
+
+  return {
+    format: 'fight-club-compendium',
+    formatLabel: 'Fight Club 5e XML (Compendium)',
+    characters: [],
+    compendiumEntries: entries,
+    warnings,
+  };
+}
+
+function parseCharacterCraftCharacter(
+  json: Record<string, unknown>,
+  deps: Required<Pick<ImportDependencies, 'clock' | 'idGenerator'>>
+): ImportPreview {
+  const warnings: string[] = [];
+  const ab = (json.abilities ?? json.abilityScores ?? {}) as Record<string, number>;
+  const hpObj = (json.hp ?? json.hitPoints ?? {}) as Record<string, number>;
+  const coinsObj = (json.coins ?? json.currency ?? {}) as Record<string, number>;
+
+  const name = String(json.name ?? 'Imported Character');
+  const level = clampLevel(parseIntSafe(json.level as number, 1));
+  if (!json.hp && !json.hitPoints) {
+    warnings.push(`${name}: No hp object found; defaulted to 10/10.`);
+  }
+
+  const char = createEmptyCharacter(
+    {
+      id: deps.idGenerator.next('imp-cc'),
+    name,
+    species: String(json.species ?? json.race ?? 'Human'),
+    className: String(json.className ?? json.class ?? 'Fighter'),
+    subclass: String(json.subclass ?? ''),
+    background: String(json.background ?? 'Adventurer'),
+    alignment: String(json.alignment ?? 'Neutral'),
+    level,
+    xp: parseIntSafe(json.xp as number, 0),
+    hp: {
+      current: parseIntSafe(hpObj.current ?? hpObj.max ?? 10, 10),
+      max: Math.max(1, parseIntSafe(hpObj.max ?? 10, 10)),
+      temp: parseIntSafe(hpObj.temp ?? 0, 0),
+    },
+    hitDice: {
+      die: parseIntSafe((json.hitDice as Record<string, number>)?.die ?? 8, 8),
+      current: parseIntSafe((json.hitDice as Record<string, number>)?.current ?? level, level),
+      max: Math.max(1, parseIntSafe((json.hitDice as Record<string, number>)?.max ?? level, level)),
+    },
+    baseSpeed: parseIntSafe((json.baseSpeed ?? json.speed) as number, 30),
+    attunementLimit: parseIntSafe(json.attunementLimit as number, 3),
+    abilities: {
+      str: parseIntSafe(ab.str ?? ab.STR ?? 10, 10),
+      dex: parseIntSafe(ab.dex ?? ab.DEX ?? 10, 10),
+      con: parseIntSafe(ab.con ?? ab.CON ?? 10, 10),
+      int: parseIntSafe(ab.int ?? ab.INT ?? 10, 10),
+      wis: parseIntSafe(ab.wis ?? ab.WIS ?? 10, 10),
+      cha: parseIntSafe(ab.cha ?? ab.CHA ?? 10, 10),
+    },
+    coins: {
+      cp: parseIntSafe(coinsObj.cp ?? 0, 0),
+      sp: parseIntSafe(coinsObj.sp ?? 0, 0),
+      ep: parseIntSafe(coinsObj.ep ?? 0, 0),
+      gp: parseIntSafe(coinsObj.gp ?? 0, 0),
+      pp: parseIntSafe(coinsObj.pp ?? 0, 0),
+    },
+    notes: String(json.notes ?? ''),
+      backstory: String(json.backstory ?? ''),
+    },
+    deps
+  );
+
+  if (json.ac && typeof json.ac === 'object') {
+    const acObj = json.ac as Record<string, unknown>;
+    char.ac = {
+      base: parseIntSafe(acObj.base as number, 10),
+      addDex: Boolean(acObj.addDex ?? true),
+      dexCap: acObj.dexCap === null || acObj.dexCap === undefined ? null : parseIntSafe(acObj.dexCap as number, 2),
+      bonus: parseIntSafe(acObj.bonus as number, 0),
+      shield: parseIntSafe(acObj.shield as number, 0),
+    };
+  } else if (typeof json.ac === 'number') {
+    char.ac = { base: json.ac, addDex: false, dexCap: 0, bonus: 0, shield: 0 };
+  }
+
+  if (Array.isArray(json.attacks)) {
+    for (const a of json.attacks as Record<string, unknown>[]) {
+      char.attacks.push({
+        id: deps.idGenerator.next('atk'),
+        name: String(a.name ?? 'Attack'),
+        ability: (String(a.ability ?? 'str').toLowerCase() as AbilityKey) || 'str',
+        proficient: a.proficient !== false,
+        magicBonus: parseIntSafe(a.magicBonus as number, 0),
+        damageDice: String(a.damageDice ?? a.damage ?? '1d6'),
+        damageType: String(a.damageType ?? 'Slashing'),
+        range: String(a.range ?? '5 ft'),
+        properties: String(a.properties ?? ''),
+        mastery: (String(a.mastery ?? 'None') as WeaponMastery) || 'None',
+        notes: a.notes ? String(a.notes) : undefined,
+      });
+    }
+  }
+
+  if (Array.isArray(json.features)) {
+    for (const f of json.features as Record<string, unknown>[]) {
+      char.features.push({
+        id: deps.idGenerator.next('feat'),
+        name: String(f.name ?? 'Feature'),
+        source: String(f.source ?? 'Imported'),
+        actionType: (String(f.actionType ?? 'Passive') as Character['features'][0]['actionType']),
+        description: String(f.description ?? ''),
+      });
+    }
+  }
+
+  if (Array.isArray(json.resources)) {
+    for (const r of json.resources as Record<string, unknown>[]) {
+      char.resources.push({
+        id: deps.idGenerator.next('res'),
+        name: String(r.name ?? 'Resource'),
+        current: parseIntSafe(r.current as number, 1),
+        max: Math.max(1, parseIntSafe(r.max as number, 1)),
+        recharge: (String(r.recharge ?? 'Long') as Character['resources'][0]['recharge']),
+        notes: r.notes ? String(r.notes) : undefined,
+      });
+    }
+  }
+
+  const sc = json.spellcasting as Record<string, unknown> | undefined;
+  const spellsArr = (sc?.spells ?? json.spells ?? []) as Record<string, unknown>[];
+  if (Array.isArray(spellsArr)) {
+    for (const sp of spellsArr) {
+      char.spellcasting.spells.push({
+        id: deps.idGenerator.next('sp'),
+        name: String(sp.name ?? 'Spell'),
+        level: Math.max(0, Math.min(9, parseIntSafe(sp.level as number, 0))),
+        school: mapSchool(String(sp.school ?? 'Evocation')),
+        castingTime: String(sp.castingTime ?? 'Action'),
+        range: String(sp.range ?? '60 ft'),
+        components: String(sp.components ?? 'V, S'),
+        duration: String(sp.duration ?? 'Instantaneous'),
+        concentration: Boolean(sp.concentration),
+        ritual: Boolean(sp.ritual),
+        prepared: sp.prepared !== false,
+        description: String(sp.description ?? ''),
+        attackRoll: Boolean(sp.attackRoll),
+        saveAbility: (sp.saveAbility as AbilityKey | '') ?? '',
+        damageFormula: sp.damageFormula ? String(sp.damageFormula) : undefined,
+        damageType: sp.damageType ? String(sp.damageType) : undefined,
+        healingFormula: sp.healingFormula ? String(sp.healingFormula) : undefined,
+      });
+    }
+  }
+
+  if (Array.isArray(json.inventory)) {
+    for (const it of json.inventory as Record<string, unknown>[]) {
+      char.inventory.push({
+        id: deps.idGenerator.next('inv'),
+        name: String(it.name ?? 'Item'),
+        category: mapItemCategory(String(it.category ?? 'Other')),
+        qty: Math.max(1, parseIntSafe(it.qty as number, 1)),
+        weight: parseFloatSafe(it.weight as number, 0),
+        value: parseFloatSafe(it.value as number, 0),
+        equipped: Boolean(it.equipped),
+        requiresAttunement: Boolean(it.requiresAttunement),
+        attuned: Boolean(it.attuned),
+        notes: it.notes ? String(it.notes) : undefined,
+      });
+    }
+  }
+
+  return {
+    format: 'character-craft-character',
+    formatLabel: 'Character Craft 5.5e JSON (Sheet)',
+    characters: [char],
+    compendiumEntries: [],
+    warnings,
+  };
+}
+
+function parseCharacterCraftCompendium(
+  json: Record<string, unknown>,
+  deps: Required<Pick<ImportDependencies, 'idGenerator'>>
+): ImportPreview {
+  const warnings: string[] = [];
+  const entries: CompendiumEntry[] = [];
+  const list = Array.isArray(json.entries)
+    ? (json.entries as Record<string, unknown>[])
+    : Array.isArray(json.compendium)
+      ? (json.compendium as Record<string, unknown>[])
+      : [];
+
+  for (const item of list) {
+    const name = String(item.name ?? '').trim();
+    if (!name) continue;
+    const rawCat = String(item.category ?? 'Spells');
+    const validCats: CompendiumCategory[] = [
+      'Spells',
+      'Items',
+      'Feats',
+      'Classes',
+      'Species',
+      'Backgrounds',
+      'Monsters',
+    ];
+    const category: CompendiumCategory =
+      validCats.find((c) => c.toLowerCase() === rawCat.toLowerCase()) ?? 'Items';
+    if (!validCats.some((c) => c.toLowerCase() === rawCat.toLowerCase())) {
+      warnings.push(`${name}: Unknown category "${rawCat}", filed under Items.`);
+    }
+
+    entries.push({
+      id: deps.idGenerator.next('cc-comp'),
+      name,
+      category,
+      subtitle: String(item.subtitle ?? category),
+      summary: String(item.summary ?? item.description ?? ''),
+      source: String(item.source ?? 'Character Craft JSON'),
+      spellData: item.spellData as CompendiumEntry['spellData'],
+      itemData: item.itemData as CompendiumEntry['itemData'],
+      featureData: item.featureData as CompendiumEntry['featureData'],
+      attackData: item.attackData as CompendiumEntry['attackData'],
+      stats: item.stats as Record<string, string> | undefined,
+    });
+  }
+
+  if (entries.length === 0) {
+    warnings.push('No entries found in JSON compendium array ("entries" or "compendium").');
+  }
+
+  return {
+    format: 'character-craft-compendium',
+    formatLabel: 'Character Craft 5.5e JSON (Homebrew Compendium)',
+    characters: [],
+    compendiumEntries: entries,
+    warnings,
+  };
+}
+
+export function detectAndParseImport(
+  rawText: string,
+  dependencies?: ImportDependencies
+): ImportPreview {
+  const deps = {
+    xmlParser: dependencies?.xmlParser ?? browserXmlParser,
+    clock: dependencies?.clock ?? systemClock,
+    idGenerator: dependencies?.idGenerator ?? defaultIdGenerator,
+  };
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      format: 'unknown',
+      formatLabel: 'Empty Input',
+      characters: [],
+      compendiumEntries: [],
+      warnings: [],
+      error: 'Paste XML/JSON text or upload a file to preview.',
+    };
+  }
+
+  if (trimmed.startsWith('<')) {
+    const doc = deps.xmlParser.parse(trimmed);
+    const parseErr = doc.querySelector('parsererror');
+    if (parseErr) {
+      return {
+        format: 'unknown',
+        formatLabel: 'Invalid XML',
+        characters: [],
+        compendiumEntries: [],
+        warnings: [],
+        error: 'Could not parse XML. Check for unclosed tags or invalid characters.',
+      };
+    }
+    if (doc.querySelector('compendium')) return parseFightClubCompendium(doc, deps);
+    if (doc.querySelector('character')) return parseFightClubCharacter(doc, deps);
+    return {
+      format: 'unknown',
+      formatLabel: 'Unrecognized XML',
+      characters: [],
+      compendiumEntries: [],
+      warnings: [],
+      error: 'Expected Fight Club 5e XML with a <character> or <compendium> root element.',
+    };
+  }
+
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        if (obj.format === 'character-craft-compendium' || Array.isArray(obj.entries) || Array.isArray(obj.compendium)) {
+          return parseCharacterCraftCompendium(obj, deps);
+        }
+        return parseCharacterCraftCharacter(obj, deps);
+      }
+      if (Array.isArray(parsed)) {
+        return parseCharacterCraftCompendium({ entries: parsed }, deps);
+      }
+    } catch {
+      return {
+        format: 'unknown',
+        formatLabel: 'Invalid JSON',
+        characters: [],
+        compendiumEntries: [],
+        warnings: [],
+        error: 'Could not parse JSON. Verify commas, quotes, and brackets.',
+      };
+    }
+  }
+
+  return {
+    format: 'unknown',
+    formatLabel: 'Unknown Format',
+    characters: [],
+    compendiumEntries: [],
+    warnings: [],
+    error: 'Unrecognized format. Provide Fight Club 5e XML (<character> / <compendium>) or Character Craft 5.5e JSON.',
+  };
+}
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function exportFightClubXml(char: Character): string {
+  const saves = (Object.entries(char.saves) as [AbilityKey, boolean][])
+    .filter(([, prof]) => prof)
+    .map(([k]) => k.toUpperCase())
+    .join(', ');
+
+  const weaponsXml = char.attacks
+    .map(
+      (a) => `  <weapon>
+    <name>${escapeXml(a.name)}</name>
+    <dmg1>${escapeXml(a.damageDice)}</dmg1>
+    <damageType>${escapeXml(a.damageType)}</damageType>
+    <range>${escapeXml(a.range)}</range>
+    <property>${escapeXml(a.properties)}</property>
+    <mastery>${escapeXml(a.mastery)}</mastery>
+    <magic>${a.magicBonus}</magic>
+  </weapon>`
+    )
+    .join('\n');
+
+  const spellsXml = char.spellcasting.spells
+    .map(
+      (sp) => `  <spell>
+    <name>${escapeXml(sp.name)}</name>
+    <level>${sp.level}</level>
+    <school>${escapeXml(sp.school)}</school>
+    <time>${escapeXml(sp.castingTime)}</time>
+    <range>${escapeXml(sp.range)}</range>
+    <components>${escapeXml(sp.components)}</components>
+    <duration>${escapeXml(sp.duration)}</duration>
+    <ritual>${sp.ritual ? 'YES' : 'NO'}</ritual>
+    <text>${escapeXml(sp.description)}</text>
+    ${sp.damageFormula ? `<roll>${escapeXml(sp.damageFormula)}</roll>` : ''}
+  </spell>`
+    )
+    .join('\n');
+
+  const itemsXml = char.inventory
+    .map(
+      (it) => `  <item>
+    <name>${escapeXml(it.name)}</name>
+    <type>${escapeXml(it.category)}</type>
+    <qty>${it.qty}</qty>
+    <weight>${it.weight}</weight>
+    <value>${it.value}</value>
+    <equipped>${it.equipped ? 'yes' : 'no'}</equipped>
+    ${it.notes ? `<text>${escapeXml(it.notes)}</text>` : ''}
+  </item>`
+    )
+    .join('\n');
+
+  const featsXml = char.features
+    .map(
+      (f) => `  <feature>
+    <name>${escapeXml(f.name)}</name>
+    <source>${escapeXml(f.source)}</source>
+    <text>${escapeXml(f.description)}</text>
+  </feature>`
+    )
+    .join('\n');
+
+  const acTotal = getArmorClass(char).total;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<character>
+  <name>${escapeXml(char.name)}</name>
+  <race>${escapeXml(char.species)}</race>
+  <background>${escapeXml(char.background)}</background>
+  <alignment>${escapeXml(char.alignment)}</alignment>
+  <xp>${char.xp}</xp>
+  <class>
+    <name>${escapeXml(char.className)}</name>
+    <subclass>${escapeXml(char.subclass)}</subclass>
+    <level>${char.level}</level>
+  </class>
+  <abilities>${char.abilities.str},${char.abilities.dex},${char.abilities.con},${char.abilities.int},${char.abilities.wis},${char.abilities.cha}</abilities>
+  <hpMax>${char.hp.max}</hpMax>
+  <hpCurrent>${char.hp.current}</hpCurrent>
+  <hpTemp>${char.hp.temp}</hpTemp>
+  <ac>${acTotal}</ac>
+  <speed>${char.baseSpeed}</speed>
+  <hd>${char.hitDice.die}</hd>
+  <saves>${saves}</saves>
+  <coins>
+    <cp>${char.coins.cp}</cp>
+    <sp>${char.coins.sp}</sp>
+    <ep>${char.coins.ep}</ep>
+    <gp>${char.coins.gp}</gp>
+    <pp>${char.coins.pp}</pp>
+  </coins>
+${weaponsXml}
+${spellsXml}
+${itemsXml}
+${featsXml}
+  <notes>${escapeXml(char.notes)}</notes>
+  <backstory>${escapeXml(char.backstory)}</backstory>
+</character>`;
+}
+
+export function exportCharacterCraftJson(
+  char: Character,
+  clock: Clock = systemClock
+): string {
+  return JSON.stringify(
+    {
+      format: 'character-craft-5.5e',
+      exportedAt: clock.isoNow(),
+      ...char,
+    },
+    null,
+    2
+  );
+}
+
+export function downloadTextFile(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export const SAMPLE_FC_CHARACTER_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<character>
+  <name>Vespera Dawn</name>
+  <race>Wood Elf</race>
+  <background>Guide</background>
+  <alignment>Neutral Good</alignment>
+  <class>
+    <name>Ranger</name>
+    <subclass>Hunter</subclass>
+    <level>4</level>
+  </class>
+  <abilities>12,18,14,10,16,10</abilities>
+  <hpMax>36</hpMax>
+  <hpCurrent>36</hpCurrent>
+  <ac>16</ac>
+  <speed>35</speed>
+  <hd>10</hd>
+  <saves>STR, DEX</saves>
+  <weapon>
+    <name>Longbow</name>
+    <dmg1>1d8</dmg1>
+    <damageType>Piercing</damageType>
+    <range>150/600 ft</range>
+    <property>Ammunition, Heavy, Two-Handed</property>
+    <mastery>Slow</mastery>
+  </weapon>
+  <spell>
+    <name>Hunter's Mark</name>
+    <level>1</level>
+    <school>D</school>
+    <time>Bonus Action</time>
+    <range>90 ft</range>
+    <duration>Concentration, up to 1 hour</duration>
+    <text>Deal an extra 1d6 Force damage to the marked quarry on each hit.</text>
+    <roll>1d6</roll>
+  </spell>
+  <coins><cp>10</cp><sp>25</sp><ep>0</ep><gp>85</gp><pp>0</pp></coins>
+  <notes>Sample imported from Fight Club 5e XML.</notes>
+</character>`;
+
+export const SAMPLE_FC_COMPENDIUM_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<compendium version="5">
+  <spell>
+    <name>Sunbeam Lantern</name>
+    <level>2</level>
+    <school>EV</school>
+    <time>Action</time>
+    <range>60 ft</range>
+    <components>V, S</components>
+    <duration>Concentration, up to 1 minute</duration>
+    <text>Create a floating brass lantern shedding bright sunlight in a 20-ft radius. Undead take 2d6 Radiant damage when starting their turn inside.</text>
+    <roll>2d6</roll>
+  </spell>
+  <item>
+    <name>Gilded Wayfinder Compass</name>
+    <type>Magic Item</type>
+    <weight>0.5</weight>
+    <value>250</value>
+    <text>Requires attunement. Points toward the nearest ley-line crossing within 5 miles.</text>
+  </item>
+  <monster>
+    <name>Cinder Stalker</name>
+    <type>Elemental</type>
+    <cr>4</cr>
+    <ac>15</ac>
+    <hp>68</hp>
+    <speed>40 ft</speed>
+    <description>A feline predator forged of banked coals and ash.</description>
+  </monster>
+</compendium>`;
+
+export const SAMPLE_CC_CHARACTER_JSON = JSON.stringify(
+  {
+    format: 'character-craft-5.5e',
+    name: 'Bramwell Ironfoot',
+    species: 'Dwarf',
+    className: 'Paladin',
+    subclass: 'Oath of Devotion',
+    background: 'Noble',
+    alignment: 'Lawful Good',
+    level: 5,
+    hp: { current: 49, max: 49, temp: 0 },
+    hitDice: { die: 10, current: 5, max: 5 },
+    ac: { base: 18, addDex: false, dexCap: 0, bonus: 0, shield: 2 },
+    baseSpeed: 30,
+    abilities: { str: 18, dex: 10, con: 16, int: 10, wis: 12, cha: 16 },
+    attacks: [
+      {
+        name: 'Warhammer',
+        ability: 'str',
+        proficient: true,
+        damageDice: '1d8',
+        damageType: 'Bludgeoning',
+        range: '5 ft',
+        properties: 'Versatile (1d10)',
+        mastery: 'Push',
+      },
+    ],
+    resources: [
+      { name: 'Lay on Hands', current: 25, max: 25, recharge: 'Long', notes: 'Bonus Action pool.' },
+      { name: 'Channel Divinity', current: 2, max: 2, recharge: 'Short' },
+    ],
+    spellcasting: {
+      ability: 'cha',
+      spells: [
+        {
+          name: 'Divine Smite',
+          level: 1,
+          school: 'Evocation',
+          castingTime: 'Bonus Action',
+          range: 'Self',
+          components: 'V',
+          duration: 'Instantaneous',
+          damageFormula: '2d8',
+          damageType: 'Radiant',
+          description: 'Immediately after hitting with a melee weapon or Unarmed Strike, deal 2d8 Radiant damage (+1d8 vs Fiend/Undead).',
+        },
+      ],
+    },
+    coins: { cp: 0, sp: 12, ep: 0, gp: 160, pp: 1 },
+    notes: 'Sample imported from Character Craft 5.5e JSON.',
+  },
+  null,
+  2
+);
+
+export const SAMPLE_CC_COMPENDIUM_JSON = JSON.stringify(
+  {
+    format: 'character-craft-compendium',
+    entries: [
+      {
+        name: 'Aegis of Dawn',
+        category: 'Feats',
+        subtitle: 'Homebrew Feat',
+        summary: 'Once per Short Rest, reduce incoming Radiant or Fire damage by 1d10 + Proficiency Bonus as a Reaction.',
+        source: 'Homebrew 5.5e',
+        featureData: {
+          name: 'Aegis of Dawn',
+          source: 'Homebrew Feat',
+          actionType: 'Reaction',
+          description: 'Once per Short Rest, reduce incoming Radiant or Fire damage by 1d10 + PB.',
+        },
+      },
+      {
+        name: 'Emberglass Blade',
+        category: 'Items',
+        subtitle: 'Magic Weapon · Rare · Attunement',
+        summary: 'Longsword dealing an extra 1d6 Fire damage on hits. Emits dim light in a 10-ft radius.',
+        source: 'Homebrew 5.5e',
+        itemData: {
+          name: 'Emberglass Blade',
+          category: 'Magic Item',
+          qty: 1,
+          weight: 3,
+          value: 1200,
+          equipped: false,
+          requiresAttunement: true,
+          attuned: false,
+          notes: '+1d6 Fire damage on hit.',
+        },
+        attackData: {
+          name: 'Emberglass Blade',
+          ability: 'str',
+          proficient: true,
+          magicBonus: 1,
+          damageDice: '1d8+1d6',
+          damageType: 'Slashing/Fire',
+          range: '5 ft',
+          properties: 'Versatile (1d10)',
+          mastery: 'Sap',
+        },
+      },
+    ],
+  },
+  null,
+  2
+);

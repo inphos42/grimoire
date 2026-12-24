@@ -1,0 +1,223 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-health: #5FA368;
+  --color-amber: #D9953B;
+  --color-crimson: #C94B38;
+  --color-temp: #5CA7C4;
+  --color-crit: #F4C554;
+  --color-fumble: #E05242;
+}
+
+:root {
+  --bg: #F6EFE1;
+  --surface: #FFFBF2;
+  --elevated: #EFE6D5;
+  --primary: #8E2B20;
+  --primary-fg: #FFFBF2;
+  --secondary: #8A6217;
+  --tertiary: #295F6E;
+  --text: #211812;
+  --muted: #645447;
+  --border: rgba(33, 24, 18, 0.13);
+  --border-strong: rgba(33, 24, 18, 0.24);
+  --hover: rgba(33, 24, 18, 0.05);
+  --health: #3F7E48;
+  --amber: #A96B16;
+  --crimson: #B23A29;
+  --temp: #296F8C;
+  --crit: #9F6F0D;
+  --fumble: #B23A29;
+  --shadow-soft: 0 10px 30px -12px rgba(33, 24, 18, 0.18);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #130F0D;
+  --surface: #1C1613;
+  --elevated: #271F1A;
+  --primary: #D6A84E;
+  --primary-fg: #130F0D;
+  --secondary: #C94B38;
+  --tertiary: #63A8B8;
+  --text: #F4EDE2;
+  --muted: #B5A796;
+  --border: rgba(244, 237, 226, 0.10);
+  --border-strong: rgba(244, 237, 226, 0.20);
+  --hover: rgba(244, 237, 226, 0.06);
+  --health: #5FA368;
+  --amber: #D9953B;
+  --crimson: #C94B38;
+  --temp: #5CA7C4;
+  --crit: #F4C554;
+  --fumble: #E05242;
+  --shadow-soft: 0 16px 40px -16px rgba(0, 0, 0, 0.65);
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+.codex-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.codex-elevated {
+  background-color: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.codex-input {
+  background-color: var(--bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  border-radius: 8px;
+  transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.codex-input:hover {
+  border-color: var(--muted);
+}
+
+.codex-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.codex-btn-primary {
+  background-color: var(--primary);
+  color: var(--primary-fg);
+  font-weight: 600;
+  border-radius: 8px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+}
+
+.codex-btn-primary:hover {
+  opacity: 0.92;
+}
+
+.codex-btn-primary:active {
+  transform: scale(0.98);
+}
+
+.codex-btn-ghost {
+  background-color: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.codex-btn-ghost:hover {
+  background-color: var(--hover);
+  border-color: var(--muted);
+}
+
+.codex-divider {
+  border-color: var(--border);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes slideDownBanner {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes slideUpDrawer {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-banner-in {
+  animation: slideDownBanner 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-drawer-in {
+  animation: slideUpDrawer 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}

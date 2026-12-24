@@ -1,0 +1,559 @@
+import { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  Moon,
+  Plus,
+  Search,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type {
+  Character,
+  CompendiumCategory,
+  CompendiumEntry,
+  ImportPreview,
+} from '../types/dnd';
+import {
+  detectAndParseImport,
+  downloadTextFile,
+  exportCharacterCraftJson,
+  exportFightClubXml,
+  SAMPLE_CC_CHARACTER_JSON,
+  SAMPLE_CC_COMPENDIUM_JSON,
+  SAMPLE_FC_CHARACTER_XML,
+  SAMPLE_FC_COMPENDIUM_XML,
+} from '../engine/importExport';
+import { CharacterAvatar } from './GrimoireCrest';
+import { Modal } from './Modal';
+
+const COMPENDIUM_CATEGORIES: (CompendiumCategory | 'All')[] = [
+  'All',
+  'Spells',
+  'Items',
+  'Feats',
+  'Classes',
+  'Species',
+  'Backgrounds',
+  'Monsters',
+];
+
+export function LibraryTab({
+  characters,
+  activeCharacter,
+  compendium,
+  theme,
+  onToggleTheme,
+  onSwitchCharacter,
+  onCreateCharacter,
+  onDuplicateCharacter,
+  onDeleteCharacter,
+  onAttachEntry,
+  onImportConfirm,
+  onNotify,
+}: {
+  characters: Character[];
+  activeCharacter: Character;
+  compendium: CompendiumEntry[];
+  theme: 'dark' | 'light';
+  onToggleTheme: (next: 'dark' | 'light') => void;
+  onSwitchCharacter: (id: string) => void;
+  onCreateCharacter: () => void;
+  onDuplicateCharacter: (char: Character) => void;
+  onDeleteCharacter: (id: string) => void;
+  onAttachEntry: (entry: CompendiumEntry) => void;
+  onImportConfirm: (preview: ImportPreview) => void;
+  onNotify: (msg: string) => void;
+}) {
+  const [compSearch, setCompSearch] = useState('');
+  const [compCategory, setCompCategory] = useState<CompendiumCategory | 'All'>('All');
+  const [inspectEntry, setInspectEntry] = useState<CompendiumEntry | null>(null);
+
+  const [importText, setImportText] = useState('');
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const filteredComp = compendium.filter((e) => {
+    if (compCategory !== 'All' && e.category !== compCategory) return false;
+    if (!compSearch.trim()) return true;
+    const q = compSearch.toLowerCase();
+    return (
+      e.name.toLowerCase().includes(q) ||
+      e.subtitle.toLowerCase().includes(q) ||
+      e.summary.toLowerCase().includes(q)
+    );
+  });
+
+  const handleAnalyze = (raw: string) => {
+    setImportText(raw);
+    if (!raw.trim()) {
+      setPreview(null);
+      return;
+    }
+    setPreview(detectAndParseImport(raw));
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result ?? '');
+      handleAnalyze(content);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleConfirmImport = () => {
+    if (!preview || preview.error) return;
+    onImportConfirm(preview);
+    setImportText('');
+    setPreview(null);
+  };
+
+  const handleExportXml = () => {
+    const xml = exportFightClubXml(activeCharacter);
+    const slug = activeCharacter.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'character';
+    downloadTextFile(`${slug}.xml`, xml, 'application/xml');
+    onNotify(`Exported ${activeCharacter.name} as Fight Club 5e XML.`);
+  };
+
+  const handleExportJson = () => {
+    const json = exportCharacterCraftJson(activeCharacter);
+    const slug = activeCharacter.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'character';
+    downloadTextFile(`${slug}.json`, json, 'application/json');
+    onNotify(`Exported ${activeCharacter.name} as Character Craft 5.5e JSON.`);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Theme Toggle & Roster Header */}
+      <section className="codex-card p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[var(--text)]">
+              Character Roster
+            </h2>
+            <p className="text-xs text-[var(--muted)] mt-0.5">
+              Stored locally in your browser via IndexedDB. No login required.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg p-1 bg-[var(--elevated)] border border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => onToggleTheme('dark')}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  theme === 'dark'
+                    ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" /> Dark Codex
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleTheme('light')}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  theme === 'light'
+                    ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" /> Light Parchment
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onCreateCharacter}
+              className="codex-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Character
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {characters.map((char) => {
+            const isActive = char.id === activeCharacter.id;
+            return (
+              <div
+                key={char.id}
+                className={`rounded-xl p-4 border transition-colors flex flex-col justify-between gap-3 ${
+                  isActive
+                    ? 'border-[var(--primary)] bg-[var(--elevated)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSwitchCharacter(char.id)}
+                  className="flex items-center gap-3 text-left min-w-0"
+                >
+                  <CharacterAvatar
+                    name={char.name}
+                    portraitUrl={char.portraitUrl}
+                    sizeClass="w-12 h-12"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display font-semibold text-sm text-[var(--text)] truncate">
+                      {char.name}
+                    </div>
+                    <div className="text-xs text-[var(--muted)] truncate">
+                      {char.species} · {char.className} {char.level}
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums mt-0.5">
+                      HP {char.hp.current}/{char.hp.max}
+                      {isActive ? ' · Active' : ''}
+                    </div>
+                  </div>
+                </button>
+
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => onSwitchCharacter(char.id)}
+                    className="text-xs font-medium text-[var(--primary)] hover:underline inline-flex items-center gap-1"
+                  >
+                    {isActive ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Active
+                      </>
+                    ) : (
+                      'Open Sheet'
+                    )}
+                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={`Duplicate ${char.name}`}
+                      onClick={() => onDuplicateCharacter(char)}
+                      className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-md text-[var(--muted)] hover:text-[var(--text)]"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${char.name}`}
+                      disabled={characters.length <= 1}
+                      onClick={() => onDeleteCharacter(char.id)}
+                      className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-md text-[var(--muted)] hover:text-[var(--crimson)] disabled:opacity-30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Compendium */}
+      <section className="codex-card p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[var(--text)]">
+              Compendium ({compendium.length})
+            </h2>
+            <p className="text-xs text-[var(--muted)] mt-0.5">
+              Attach spells, weapons, magic items, or feats directly to {activeCharacter.name}.
+            </p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={compSearch}
+              onChange={(e) => setCompSearch(e.target.value)}
+              placeholder="Search compendium..."
+              className="codex-input w-full pl-9 pr-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {COMPENDIUM_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCompCategory(cat)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0 border ${
+                compCategory === cat
+                  ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
+                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {filteredComp.length === 0 ? (
+          <p className="text-sm text-[var(--muted)] py-8 text-center">
+            No compendium entries match your search.
+          </p>
+        ) : (
+          <div className="divide-y divide-[var(--border)] max-h-[420px] overflow-y-auto pr-1">
+            {filteredComp.map((entry) => {
+              const canAttach = Boolean(
+                entry.spellData || entry.itemData || entry.featureData || entry.attackData
+              );
+              return (
+                <div
+                  key={entry.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setInspectEntry(entry)}
+                    className="min-w-0 flex-1 text-left hover:opacity-85"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-medium text-sm text-[var(--text)]">{entry.name}</span>
+                      <span className="text-xs text-[var(--muted)]">
+                        {entry.category} · {entry.subtitle} · {entry.source}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--muted)] mt-1 line-clamp-2">{entry.summary}</p>
+                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {canAttach && (
+                      <button
+                        type="button"
+                        onClick={() => onAttachEntry(entry)}
+                        className="codex-btn-ghost px-3 py-1.5 text-xs font-medium text-[var(--primary)] hover:border-[var(--primary)] whitespace-nowrap"
+                      >
+                        + Attach
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setInspectEntry(entry)}
+                      className="text-xs text-[var(--muted)] hover:text-[var(--text)] px-2 py-1"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Import & Export */}
+      <section className="codex-card p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[var(--text)]">
+              Import &amp; Export
+            </h2>
+            <p className="text-xs text-[var(--muted)] mt-0.5">
+              Auto-detects Fight Club 5e XML and Character Craft 5.5e JSON.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportXml}
+              className="codex-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" /> Export XML
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="codex-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" /> Export JSON
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xml,.json,.txt"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="codex-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <Upload className="w-3.5 h-3.5" /> Upload File
+            </button>
+            <span className="text-[var(--muted)] ml-1">Load sample:</span>
+            <button
+              type="button"
+              onClick={() => handleAnalyze(SAMPLE_FC_CHARACTER_XML)}
+              className="text-[var(--primary)] hover:underline"
+            >
+              Fight Club Hero XML
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAnalyze(SAMPLE_FC_COMPENDIUM_XML)}
+              className="text-[var(--primary)] hover:underline"
+            >
+              Compendium XML
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAnalyze(SAMPLE_CC_CHARACTER_JSON)}
+              className="text-[var(--tertiary)] hover:underline"
+            >
+              Character Craft JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAnalyze(SAMPLE_CC_COMPENDIUM_JSON)}
+              className="text-[var(--tertiary)] hover:underline"
+            >
+              Homebrew JSON
+            </button>
+          </div>
+
+          <textarea
+            rows={7}
+            value={importText}
+            onChange={(e) => handleAnalyze(e.target.value)}
+            placeholder="Paste Fight Club 5e XML (<character> or <compendium>) or Character Craft 5.5e JSON here..."
+            className="codex-input w-full px-3 py-2.5 font-mono text-xs leading-relaxed"
+          />
+
+          {preview && (
+            <div className="codex-elevated p-4 space-y-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs text-[var(--muted)]">Detected format: </span>
+                  <span className="font-medium text-[var(--text)]">{preview.formatLabel}</span>
+                </div>
+                {importText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportText('');
+                      setPreview(null);
+                    }}
+                    className="text-xs text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {preview.error ? (
+                <p className="text-xs text-[var(--crimson)]">{preview.error}</p>
+              ) : (
+                <>
+                  <div className="text-xs text-[var(--muted)]">
+                    {preview.characters.length > 0 && (
+                      <div>
+                        Ready to import{' '}
+                        <strong className="text-[var(--text)]">
+                          {preview.characters.length} character(s)
+                        </strong>
+                        : {preview.characters.map((c) => `${c.name} (Lvl ${c.level} ${c.className})`).join(', ')}
+                      </div>
+                    )}
+                    {preview.compendiumEntries.length > 0 && (
+                      <div>
+                        Ready to import{' '}
+                        <strong className="text-[var(--text)]">
+                          {preview.compendiumEntries.length} compendium entries
+                        </strong>
+                        : {preview.compendiumEntries.map((e) => e.name).join(', ')}
+                      </div>
+                    )}
+                  </div>
+
+                  {preview.warnings.length > 0 && (
+                    <div className="space-y-1 text-xs text-[var(--amber)]">
+                      {preview.warnings.map((w, i) => (
+                        <div key={i} className="flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleConfirmImport}
+                    disabled={
+                      preview.characters.length === 0 && preview.compendiumEntries.length === 0
+                    }
+                    className="codex-btn-primary px-4 py-2 text-xs disabled:opacity-40"
+                  >
+                    Confirm Import
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Compendium Entry Detail Modal */}
+      {inspectEntry && (
+        <Modal
+          open
+          onClose={() => setInspectEntry(null)}
+          title={inspectEntry.name}
+          subtitle={`${inspectEntry.category} · ${inspectEntry.subtitle} · ${inspectEntry.source}`}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setInspectEntry(null)}
+                className="codex-btn-ghost px-4 py-2 text-sm"
+              >
+                Close
+              </button>
+              {(inspectEntry.spellData ||
+                inspectEntry.itemData ||
+                inspectEntry.featureData ||
+                inspectEntry.attackData) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAttachEntry(inspectEntry);
+                    setInspectEntry(null);
+                  }}
+                  className="codex-btn-primary px-4 py-2 text-sm"
+                >
+                  Attach to {activeCharacter.name}
+                </button>
+              )}
+            </>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            <p className="text-[var(--text)] leading-relaxed">{inspectEntry.summary}</p>
+            {inspectEntry.stats && (
+              <div className="codex-elevated p-3.5 divide-y divide-[var(--border)]">
+                {Object.entries(inspectEntry.stats).map(([k, v]) => (
+                  <div key={k} className="flex items-center justify-between gap-4 py-1.5 text-xs">
+                    <span className="text-[var(--muted)]">{k}</span>
+                    <span className="font-mono text-[var(--text)] text-right">{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

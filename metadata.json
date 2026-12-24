@@ -1,0 +1,6 @@
+{
+  "name": "Grimoire",
+  "description": "A local-only D&D 2024 companion character sheet with a rules-aware dice engine, compendium, and Fight Club 5e XML / Character Craft 5.5e JSON import and export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

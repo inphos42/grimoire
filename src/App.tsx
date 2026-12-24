@@ -1,0 +1,468 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Backpack,
+  BookOpen,
+  Moon,
+  ScrollText,
+  Sparkles,
+  Sun,
+  Swords,
+} from 'lucide-react';
+import type {
+  Character,
+  CompendiumEntry,
+  DiceRollResult,
+  ImportPreview,
+  NavTab,
+  RollMode,
+} from './types/dnd';
+import {
+  applyLongRest,
+  applyShortRest,
+  createEmptyCharacter,
+} from './engine/rules';
+import {
+  applyImportPreview,
+  attachCompendiumEntry,
+  deleteCharacterFromRoster,
+  duplicateCharacter,
+} from './engine/characterService';
+import { rollD20Check, rollExpression } from './engine/dice';
+import {
+  getSavedActiveId,
+  getSavedTheme,
+  loadCharacters,
+  loadCompendium,
+  loadRollHistory,
+  saveCharacters,
+  saveCompendium,
+  saveRollHistory,
+  setSavedActiveId,
+  setSavedTheme,
+} from './engine/storage';
+import { STARTER_CHARACTERS } from './data/starters';
+import { DEFAULT_COMPENDIUM } from './data/compendium';
+import { CharacterAvatar, GrimoireCrest } from './components/GrimoireCrest';
+import { DiceTrayDrawer, FloatingDiceButton, RollBanner } from './components/DiceTray';
+import { CharacterModal } from './components/CharacterModal';
+import { RestModal } from './components/RestModal';
+import { SheetTab } from './components/SheetTab';
+import { CombatTab } from './components/CombatTab';
+import { SpellsTab } from './components/SpellsTab';
+import { GearTab } from './components/GearTab';
+import { LibraryTab } from './components/LibraryTab';
+
+const NAV_ITEMS: { id: NavTab; label: string; icon: typeof ScrollText }[] = [
+  { id: 'sheet', label: 'Sheet', icon: ScrollText },
+  { id: 'combat', label: 'Combat', icon: Swords },
+  { id: 'spells', label: 'Spells', icon: Sparkles },
+  { id: 'gear', label: 'Gear', icon: Backpack },
+  { id: 'library', label: 'Library', icon: BookOpen },
+];
+
+export default function App() {
+  const [hydrated, setHydrated] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => getSavedTheme());
+  const [activeTab, setActiveTab] = useState<NavTab>('sheet');
+
+  const [characters, setCharacters] = useState<Character[]>(STARTER_CHARACTERS);
+  const [activeId, setActiveId] = useState<string>(STARTER_CHARACTERS[0].id);
+  const [compendium, setCompendium] = useState<CompendiumEntry[]>(DEFAULT_COMPENDIUM);
+  const [rollHistory, setRollHistory] = useState<DiceRollResult[]>([]);
+
+  const [rollMode, setRollMode] = useState<RollMode>('normal');
+  const [applyExhaustionToRolls, setApplyExhaustionToRolls] = useState(true);
+  const [diceTrayOpen, setDiceTrayOpen] = useState(false);
+  const [bannerRoll, setBannerRoll] = useState<DiceRollResult | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const [charModal, setCharModal] = useState<{ open: boolean; mode: 'create' | 'edit' }>({
+    open: false,
+    mode: 'edit',
+  });
+  const [restModal, setRestModal] = useState<'short' | 'long' | null>(null);
+
+  // Sync theme class on documentElement
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    setSavedTheme(theme);
+  }, [theme]);
+
+  // Hydrate persisted data from IndexedDB
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [storedChars, storedComp, storedHistory] = await Promise.all([
+        loadCharacters(),
+        loadCompendium(),
+        loadRollHistory(),
+      ]);
+      if (!active) return;
+      if (storedChars && storedChars.length > 0) {
+        setCharacters(storedChars);
+        const savedId = getSavedActiveId();
+        if (savedId && storedChars.some((c) => c.id === savedId)) {
+          setActiveId(savedId);
+        } else {
+          setActiveId(storedChars[0].id);
+        }
+      }
+      if (storedComp && storedComp.length > 0) {
+        setCompendium(storedComp);
+      }
+      if (storedHistory.length > 0) {
+        setRollHistory(storedHistory);
+      }
+      setHydrated(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist changes
+  useEffect(() => {
+    if (!hydrated) return;
+    void saveCharacters(characters);
+  }, [characters, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    setSavedActiveId(activeId);
+  }, [activeId, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    void saveCompendium(compendium);
+  }, [compendium, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    void saveRollHistory(rollHistory);
+  }, [rollHistory, hydrated]);
+
+  const activeCharacter = useMemo(
+    () => characters.find((c) => c.id === activeId) ?? characters[0],
+    [characters, activeId]
+  );
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const recordRoll = useCallback((result: DiceRollResult) => {
+    setRollHistory((prev) => [result, ...prev].slice(0, 60));
+    setBannerRoll(result);
+    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = window.setTimeout(() => setBannerRoll(null), 4800);
+  }, []);
+
+  const handleRollCheck = useCallback(
+    (label: string, modifier: number) => {
+      const exh = applyExhaustionToRolls ? activeCharacter.exhaustion : 0;
+      const res = rollD20Check(label, modifier, { mode: rollMode, exhaustion: exh });
+      recordRoll(res);
+    },
+    [activeCharacter.exhaustion, applyExhaustionToRolls, rollMode, recordRoll]
+  );
+
+  const handleRollFormula = useCallback(
+    (formula: string, label?: string) => {
+      const isD20 = /1?d20/i.test(formula) && !/kh|kl/i.test(formula);
+      const exh = isD20 && applyExhaustionToRolls ? -2 * activeCharacter.exhaustion : 0;
+      const res = rollExpression(formula, {
+        label,
+        mode: isD20 ? rollMode : 'normal',
+        exhaustionPenalty: exh,
+      });
+      if (res) recordRoll(res);
+    },
+    [activeCharacter.exhaustion, applyExhaustionToRolls, rollMode, recordRoll]
+  );
+
+  const updateActiveCharacter = useCallback((updated: Character) => {
+    setCharacters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+  }, []);
+
+  const handleSaveCharacterModal = (saved: Character) => {
+    if (charModal.mode === 'create') {
+      setCharacters((prev) => [saved, ...prev]);
+      setActiveId(saved.id);
+      setActiveTab('sheet');
+      notify(`Created ${saved.name}.`);
+    } else {
+      updateActiveCharacter(saved);
+      notify(`Saved ${saved.name}.`);
+    }
+  };
+
+  const handleDuplicateCharacter = (source: Character) => {
+    const copy = duplicateCharacter(source);
+    setCharacters((prev) => [...prev, copy]);
+    notify(`Duplicated ${source.name}.`);
+  };
+
+  const handleDeleteCharacter = (id: string) => {
+    const result = deleteCharacterFromRoster(characters, activeId, id);
+    if (!result.deleted) return;
+    setCharacters(result.characters);
+    setActiveId(result.activeId);
+    notify('Character removed from roster.');
+  };
+
+  const handleAttachEntry = (entry: CompendiumEntry) => {
+    const { character: next, attachedTo } = attachCompendiumEntry(activeCharacter, entry);
+    if (attachedTo.length > 0) {
+      updateActiveCharacter(next);
+      notify(`Attached ${entry.name} to ${activeCharacter.name} (${attachedTo.join(', ')}).`);
+    }
+  };
+
+  const handleImportConfirm = (preview: ImportPreview) => {
+    const result = applyImportPreview(characters, compendium, activeId, preview);
+    setCharacters(result.characters);
+    setCompendium(result.compendium);
+    setActiveId(result.activeId);
+    if (preview.characters.length > 0) {
+      if (result.switchToSheet) setActiveTab('sheet');
+      notify(`Imported ${preview.characters.length} character(s).`);
+    }
+    if (preview.compendiumEntries.length > 0) {
+      notify(`Added ${preview.compendiumEntries.length} entries to Compendium.`);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] flex flex-col md:flex-row">
+      {/* Desktop / Tablet Left Sidebar */}
+      <aside className="hidden md:flex md:flex-col md:w-64 lg:w-68 shrink-0 bg-[var(--surface)] border-r border-[var(--border)] sticky top-0 h-screen">
+        <div className="px-5 py-5 border-b border-[var(--border)] flex items-center gap-3">
+          <GrimoireCrest className="w-7 h-7 text-[var(--primary)] shrink-0" />
+          <span className="font-display text-xl font-semibold tracking-wide text-[var(--text)] whitespace-nowrap">
+            Grimoire
+          </span>
+        </div>
+
+        {/* Active Character Quick Card */}
+        <button
+          type="button"
+          onClick={() => setActiveTab('library')}
+          className="mx-3 mt-4 p-3 rounded-xl border border-[var(--border)] bg-[var(--elevated)]/60 hover:border-[var(--primary)] transition-colors flex items-center gap-3 text-left"
+        >
+          <CharacterAvatar
+            name={activeCharacter.name}
+            portraitUrl={activeCharacter.portraitUrl}
+            sizeClass="w-10 h-10"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="font-medium text-sm text-[var(--text)] truncate">
+              {activeCharacter.name}
+            </div>
+            <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums truncate">
+              Lvl {activeCharacter.level} {activeCharacter.className} · HP {activeCharacter.hp.current}/{activeCharacter.hp.max}
+            </div>
+          </div>
+        </button>
+
+        {/* Primary Nav */}
+        <nav className="flex-1 px-3 py-4 space-y-1" aria-label="Primary navigation">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`w-full min-h-[44px] px-3.5 rounded-lg flex items-center gap-3 text-sm font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[var(--primary)]/15 text-[var(--primary)]'
+                    : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Theme Toggle */}
+        <div className="p-4 border-t border-[var(--border)] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            className="w-full min-h-[40px] px-3 rounded-lg border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] transition-colors"
+          >
+            <span>{theme === 'dark' ? 'Dark Codex' : 'Light Parchment'}</span>
+            {theme === 'dark' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Compact Header */}
+      <header className="md:hidden sticky top-0 z-30 h-13 px-4 bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--border)] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <GrimoireCrest className="w-5 h-5 text-[var(--primary)] shrink-0" />
+          <span className="font-display text-base font-semibold tracking-wide whitespace-nowrap">
+            Grimoire
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          aria-label="Toggle theme"
+          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--text)]"
+        >
+          {theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+        </button>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 pb-28 md:pb-12 max-w-6xl w-full mx-auto">
+        {activeTab === 'sheet' && (
+          <SheetTab
+            character={activeCharacter}
+            onChange={updateActiveCharacter}
+            onRollCheck={handleRollCheck}
+            onEditProfile={() => setCharModal({ open: true, mode: 'edit' })}
+            onOpenRest={(type) => setRestModal(type)}
+          />
+        )}
+        {activeTab === 'combat' && (
+          <CombatTab
+            character={activeCharacter}
+            onChange={updateActiveCharacter}
+            onRollCheck={handleRollCheck}
+            onRollFormula={handleRollFormula}
+          />
+        )}
+        {activeTab === 'spells' && (
+          <SpellsTab
+            character={activeCharacter}
+            onChange={updateActiveCharacter}
+            onRollCheck={handleRollCheck}
+            onRollFormula={handleRollFormula}
+          />
+        )}
+        {activeTab === 'gear' && (
+          <GearTab
+            character={activeCharacter}
+            onChange={updateActiveCharacter}
+            onNotify={notify}
+          />
+        )}
+        {activeTab === 'library' && (
+          <LibraryTab
+            characters={characters}
+            activeCharacter={activeCharacter}
+            compendium={compendium}
+            theme={theme}
+            onToggleTheme={setTheme}
+            onSwitchCharacter={(id) => {
+              setActiveId(id);
+              setActiveTab('sheet');
+            }}
+            onCreateCharacter={() => setCharModal({ open: true, mode: 'create' })}
+            onDuplicateCharacter={handleDuplicateCharacter}
+            onDeleteCharacter={handleDeleteCharacter}
+            onAttachEntry={handleAttachEntry}
+            onImportConfirm={handleImportConfirm}
+            onNotify={notify}
+          />
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--border)] grid grid-cols-5 h-16 pb-safe"
+      >
+        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                active ? 'text-[var(--primary)]' : 'text-[var(--muted)]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Roll Result Banner, Floating Dice Button & Slide-Up Dice Tray */}
+      <RollBanner
+        roll={bannerRoll}
+        onDismiss={() => setBannerRoll(null)}
+        onOpenTray={() => {
+          setBannerRoll(null);
+          setDiceTrayOpen(true);
+        }}
+      />
+      <FloatingDiceButton onClick={() => setDiceTrayOpen(true)} />
+      <DiceTrayDrawer
+        open={diceTrayOpen}
+        onClose={() => setDiceTrayOpen(false)}
+        mode={rollMode}
+        onModeChange={setRollMode}
+        exhaustion={activeCharacter.exhaustion}
+        applyExhaustion={applyExhaustionToRolls}
+        onToggleExhaustion={() => setApplyExhaustionToRolls((v) => !v)}
+        history={rollHistory}
+        onRollFormula={handleRollFormula}
+        onClearHistory={() => setRollHistory([])}
+      />
+
+      {/* Modals */}
+      <CharacterModal
+        open={charModal.open}
+        mode={charModal.mode}
+        initial={
+          charModal.mode === 'create'
+            ? createEmptyCharacter({ name: 'New Adventurer' })
+            : activeCharacter
+        }
+        onClose={() => setCharModal((m) => ({ ...m, open: false }))}
+        onSave={handleSaveCharacterModal}
+      />
+      <RestModal
+        type={restModal}
+        character={activeCharacter}
+        onClose={() => setRestModal(null)}
+        onConfirmShortRest={(spent, healed, summary) => {
+          updateActiveCharacter(applyShortRest(activeCharacter, spent, healed));
+          notify(summary);
+        }}
+        onConfirmLongRest={() => {
+          updateActiveCharacter(applyLongRest(activeCharacter));
+          notify('Long Rest complete: HP, Hit Dice, slots, and resources restored.');
+        }}
+      />
+
+      {/* Subtle Toast Notice */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[var(--elevated)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text)] shadow-xl max-w-[90vw] truncate"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
