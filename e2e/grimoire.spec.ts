@@ -110,6 +110,33 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect(page.getByRole('heading', { name: 'Vespera Dawn' })).toBeVisible();
   });
 
+  test('creates a character through the step-by-step wizard', async ({ page }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'New Character' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'New Character' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Identity')).toBeVisible();
+
+    await dialog.getByLabel('Character Name').fill('Seraphina Vale');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+
+    await dialog.getByLabel('Species').fill('Elf');
+    await dialog.getByLabel('Background').fill('Sage');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+
+    await dialog.getByLabel('Class 1 name').fill('Wizard');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+
+    await dialog.getByLabel('Intelligence').fill('16');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+
+    await expect(dialog.getByText('Seraphina Vale')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Create Character' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Seraphina Vale' })).toBeVisible();
+  });
+
   test('renders mobile bottom navigation bar cleanly at 390x844', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileNav = page.getByLabel('Mobile navigation');

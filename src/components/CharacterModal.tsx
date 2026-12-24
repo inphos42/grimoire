@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import type { AbilityKey, Character, ClassEntry } from '../types/dnd';
-import { getProficiencyBonus } from '../engine/rules';
+import { getAbilityMod, getProficiencyBonus } from '../engine/rules';
 import {
   checkMulticlassPrerequisites,
   computeHitDicePools,
@@ -44,6 +44,7 @@ export function CharacterModal({
     getCharacterClasses(initial)
   );
   const [autoCalcSlots, setAutoCalcSlots] = useState(false);
+  const [createStep, setCreateStep] = useState(0);
 
   useEffect(() => {
     if (open) {
@@ -51,6 +52,7 @@ export function CharacterModal({
       setDraft(initial);
       setDraftClasses(initialClasses);
       setAutoCalcSlots(initialClasses.length > 1 || mode === 'create');
+      setCreateStep(0);
     }
   }, [open, initial, mode]);
 
@@ -147,22 +149,74 @@ export function CharacterModal({
       maxWidth="max-w-2xl"
       footer={
         <>
-          <button type="button" onClick={onClose} className="codex-btn-ghost px-4 py-2 text-sm">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            form="character-profile-form"
-            disabled={duplicateClassNames.length > 0}
-            className="codex-btn-primary px-4 py-2 text-sm disabled:opacity-40"
-          >
-            {mode === 'create' ? 'Create Character' : 'Save Changes'}
-          </button>
+          {mode === 'create' && createStep > 0 ? (
+            <button
+              type="button"
+              onClick={() => setCreateStep((step) => Math.max(0, step - 1))}
+              className="codex-btn-ghost px-4 py-2 text-sm inline-flex items-center gap-1.5"
+            >
+              <ArrowLeft className="w-4 h-4" /> Back
+            </button>
+          ) : (
+            <button type="button" onClick={onClose} className="codex-btn-ghost px-4 py-2 text-sm">
+              Cancel
+            </button>
+          )}
+          {mode === 'create' && createStep < 4 ? (
+            <button
+              type="button"
+              onClick={() => setCreateStep((step) => Math.min(4, step + 1))}
+              disabled={
+                (createStep === 0 && !draft.name.trim()) ||
+                (createStep === 2 && (!draftClasses[0]?.name.trim() || duplicateClassNames.length > 0))
+              }
+              className="codex-btn-primary px-4 py-2 text-sm inline-flex items-center gap-1.5 disabled:opacity-40"
+            >
+              Next <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              form="character-profile-form"
+              disabled={duplicateClassNames.length > 0 || !draft.name.trim()}
+              className="codex-btn-primary px-4 py-2 text-sm disabled:opacity-40"
+            >
+              {mode === 'create' ? 'Create Character' : 'Save Changes'}
+            </button>
+          )}
         </>
       }
     >
       <form id="character-profile-form" onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-center gap-4">
+        {mode === 'create' && (
+          <div className="space-y-2" aria-label="Character creation progress">
+            <div className="flex items-center justify-between">
+              {['Identity', 'Origin', 'Class', 'Abilities', 'Review'].map((label, index) => (
+                <div
+                  key={label}
+                  className={`flex-1 text-center text-[10px] sm:text-xs ${
+                    index === createStep
+                      ? 'text-[var(--primary)] font-semibold'
+                      : index < createStep
+                        ? 'text-[var(--text)]'
+                        : 'text-[var(--muted)]'
+                  }`}
+                  aria-current={index === createStep ? 'step' : undefined}
+                >
+                  <span className="hidden sm:inline">{index + 1}. </span>{label}
+                </div>
+              ))}
+            </div>
+            <div className="h-1 rounded-full bg-[var(--border)] overflow-hidden">
+              <div
+                className="h-full bg-[var(--primary)] transition-all"
+                style={{ width: `${((createStep + 1) / 5) * 100}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className={mode === 'create' && createStep !== 0 ? 'hidden' : 'flex items-center gap-4'}>
           <CharacterAvatar name={draft.name || 'Hero'} portraitUrl={draft.portraitUrl} sizeClass="w-16 h-16" />
           <div className="flex-1 space-y-2">
             <label className="block text-xs text-[var(--muted)]">Portrait URL (optional)</label>
@@ -196,7 +250,7 @@ export function CharacterModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className={mode === 'create' && createStep !== 0 ? 'hidden' : 'block'}>
           <label className="block">
             <span className="text-xs text-[var(--muted)]">Character Name</span>
             <input
@@ -207,6 +261,9 @@ export function CharacterModal({
               className="codex-input w-full px-3 py-2 text-sm mt-1"
             />
           </label>
+        </div>
+
+        <div className={mode === 'create' && createStep !== 1 ? 'hidden' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
           <label className="block">
             <span className="text-xs text-[var(--muted)]">Species</span>
             <input
@@ -237,7 +294,7 @@ export function CharacterModal({
         </div>
 
         {/* Classes & Multiclassing */}
-        <section className="codex-elevated p-4 space-y-3">
+        <section className={`${mode === 'create' && createStep !== 2 ? 'hidden' : ''} codex-elevated p-4 space-y-3`}>
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text)]">
@@ -391,7 +448,51 @@ export function CharacterModal({
           </label>
         </section>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <section className={mode === 'create' && createStep !== 3 ? 'hidden' : 'space-y-3'}>
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text)]">Ability Scores</h3>
+            <p className="text-[11px] text-[var(--muted)] mt-0.5">Scores range from 1 to 30.</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {([
+              ['str', 'Strength'],
+              ['dex', 'Dexterity'],
+              ['con', 'Constitution'],
+              ['int', 'Intelligence'],
+              ['wis', 'Wisdom'],
+              ['cha', 'Charisma'],
+            ] as [AbilityKey, string][]).map(([key, label]) => (
+              <label key={key} className="block codex-elevated p-3">
+                <span className="text-xs text-[var(--muted)]">{label}</span>
+                <div className="flex items-end gap-2 mt-1">
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    aria-label={label}
+                    value={draft.abilities[key]}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        abilities: {
+                          ...draft.abilities,
+                          [key]: Math.max(1, Math.min(30, Number(e.target.value) || 1)),
+                        },
+                      })
+                    }
+                    className="codex-input w-full px-3 py-2 font-mono text-sm tabular-nums"
+                  />
+                  <span className="font-mono text-sm text-[var(--primary)] pb-2 tabular-nums">
+                    {getAbilityMod(draft.abilities[key]) >= 0 ? '+' : ''}
+                    {getAbilityMod(draft.abilities[key])}
+                  </span>
+                </div>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <div className={mode === 'create' && createStep !== 4 ? 'hidden' : 'grid grid-cols-2 sm:grid-cols-4 gap-3'}>
           <label className="block">
             <span className="text-xs text-[var(--muted)]">Max HP</span>
             <input
@@ -437,7 +538,19 @@ export function CharacterModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        {mode === 'create' && createStep === 4 && (
+          <section className="codex-elevated p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text)]">Review</h3>
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+              <div><span className="block text-[11px] text-[var(--muted)]">Name</span>{draft.name}</div>
+              <div><span className="block text-[11px] text-[var(--muted)]">Species</span>{draft.species || '—'}</div>
+              <div><span className="block text-[11px] text-[var(--muted)]">Class</span>{draftClasses.map((c) => c.name).join(' / ')}</div>
+              <div><span className="block text-[11px] text-[var(--muted)]">Level</span>{totalLevel}</div>
+            </div>
+          </section>
+        )}
+
+        <div className={mode === 'create' && createStep !== 4 ? 'hidden' : 'grid grid-cols-2 gap-3'}>
           <label className="block">
             <span className="text-xs text-[var(--muted)]">Attune Limit</span>
             <input
@@ -464,7 +577,7 @@ export function CharacterModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-1 gap-3">
+        <div className={mode === 'create' && createStep !== 4 ? 'hidden' : 'grid grid-cols-1 gap-3'}>
           <label className="block">
             <span className="text-xs text-[var(--muted)]">Senses</span>
             <input
