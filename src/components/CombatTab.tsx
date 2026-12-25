@@ -23,6 +23,17 @@ const MASTERY_LIST = Object.keys(WEAPON_MASTERIES) as WeaponMastery[];
 const RECHARGE_TYPES: RechargeType[] = ['Short', 'Long', 'Daily', 'Manual'];
 const ACTION_TYPES: FeatureActionType[] = ['Action', 'Bonus', 'Reaction', 'Passive', 'Special'];
 
+function formatAttackDamageFormula(damageDice: string, bonus: number): string {
+  const trimmed = damageDice.replace(/\s+/g, '');
+  if (bonus === 0) return trimmed;
+  const trailingFlat = trimmed.match(/^(.+?)([+-]\d+)$/);
+  if (trailingFlat && !/[dD]$/.test(trailingFlat[1])) {
+    const combined = Number(trailingFlat[2]) + bonus;
+    return `${trailingFlat[1]}${combined !== 0 ? formatMod(combined) : ''}`;
+  }
+  return `${trimmed}${formatMod(bonus)}`;
+}
+
 export function CombatTab({
   character,
   onChange,
@@ -159,7 +170,7 @@ export function CombatTab({
             {character.attacks.map((atk) => {
               const toHit = getAttackToHit(character, atk);
               const dmgBonus = getAttackDamageBonus(character, atk);
-              const dmgFormula = `${atk.damageDice}${dmgBonus !== 0 ? formatMod(dmgBonus) : ''}`;
+              const dmgFormula = formatAttackDamageFormula(atk.damageDice, dmgBonus);
               const showMastery = expandedMastery === atk.id;
 
               return (

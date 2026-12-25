@@ -236,8 +236,15 @@ export function rollExpression(formula: string, options?: RollOptions): DiceRoll
     }
 
     const diceTerm = resolveStandardDice(term, rng);
-    if (term.count === 1 && term.sides === 20 && term.sign === 1 && naturalD20 === undefined) {
-      naturalD20 = diceTerm.rolls[0];
+    if (term.sides === 20 && term.sign === 1 && naturalD20 === undefined) {
+      if (term.count === 1) {
+        naturalD20 = diceTerm.rolls[0];
+      } else if (diceTerm.keptIndices.length === 1) {
+        naturalD20 = diceTerm.rolls[diceTerm.keptIndices[0]];
+        if (term.count === 2) {
+          d20Pair = [diceTerm.rolls[0], diceTerm.rolls[1]];
+        }
+      }
     }
     terms.push(diceTerm);
   }

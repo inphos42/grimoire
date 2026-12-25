@@ -62,7 +62,7 @@ export function attachCompendiumEntry(
 
 export function duplicateCharacter(source: Character, deps?: ServiceDeps): Character {
   const { clock, idGenerator } = resolveDeps(deps);
-  const cloned = JSON.parse(JSON.stringify(source)) as Character;
+  const cloned = structuredClone(source);
   return {
     ...cloned,
     id: idGenerator.next('char'),

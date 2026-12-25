@@ -102,29 +102,34 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [storedChars, storedComp, storedHistory] = await Promise.all([
-        loadCharacters(),
-        loadCompendium(),
-        loadRollHistory(),
-      ]);
-      if (!active) return;
-      if (storedChars && storedChars.length > 0) {
-        const normalized = storedChars.map(normalizeCharacter);
-        setCharacters(normalized);
-        const savedId = getSavedActiveId();
-        if (savedId && normalized.some((c) => c.id === savedId)) {
-          setActiveId(savedId);
-        } else {
-          setActiveId(normalized[0].id);
+      try {
+        const [storedChars, storedComp, storedHistory] = await Promise.all([
+          loadCharacters(),
+          loadCompendium(),
+          loadRollHistory(),
+        ]);
+        if (!active) return;
+        if (storedChars && storedChars.length > 0) {
+          const normalized = storedChars.map(normalizeCharacter);
+          setCharacters(normalized);
+          const savedId = getSavedActiveId();
+          if (savedId && normalized.some((c) => c.id === savedId)) {
+            setActiveId(savedId);
+          } else {
+            setActiveId(normalized[0].id);
+          }
         }
+        if (storedComp && storedComp.length > 0) {
+          setCompendium(storedComp);
+        }
+        if (storedHistory.length > 0) {
+          setRollHistory(storedHistory);
+        }
+      } catch {
+        // Proceed with starter data if local storage hydration fails unexpectedly
+      } finally {
+        if (active) setHydrated(true);
       }
-      if (storedComp && storedComp.length > 0) {
-        setCompendium(storedComp);
-      }
-      if (storedHistory.length > 0) {
-        setRollHistory(storedHistory);
-      }
-      setHydrated(true);
     })();
     return () => {
       active = false;

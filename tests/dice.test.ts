@@ -92,6 +92,26 @@ describe('dice engine (London-style collaborator verification)', () => {
     assert.equal(disRes.total, 4);
   });
 
+  it('detects crits and fumbles for typed 2d20kh1 and 2d20kl1 expressions', () => {
+    const khStub = createStubRng([6, 20]);
+    const kh = rollExpression('2d20kh1+5', { deps: { rng: khStub.rng } });
+    assert.ok(kh);
+    assert.equal(kh.naturalD20, 20);
+    assert.deepEqual(kh.d20Pair, [6, 20]);
+    assert.equal(kh.isCrit, true);
+    assert.equal(kh.isFumble, false);
+    assert.equal(kh.total, 25);
+
+    const klStub = createStubRng([18, 1]);
+    const kl = rollExpression('2d20kl1+3', { deps: { rng: klStub.rng } });
+    assert.ok(kl);
+    assert.equal(kl.naturalD20, 1);
+    assert.deepEqual(kl.d20Pair, [18, 1]);
+    assert.equal(kl.isCrit, false);
+    assert.equal(kl.isFumble, true);
+    assert.equal(kl.total, 4);
+  });
+
   it('clamps out-of-range exhaustion levels in rollD20Check via shared rules helper', () => {
     const highStub = createStubRng([15]);
     const high = rollD20Check('Check', 0, { exhaustion: 9, deps: { rng: highStub.rng } });

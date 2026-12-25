@@ -39,10 +39,14 @@ export function GearTab({
   const attunedCount = getAttunedCount(character.inventory);
 
   const saveItem = (entry: InventoryItem) => {
-    const exists = character.inventory.some((i) => i.id === entry.id);
+    const normalized: InventoryItem = {
+      ...entry,
+      qty: Math.max(1, Math.floor(entry.qty || 1)),
+    };
+    const exists = character.inventory.some((i) => i.id === normalized.id);
     const next = exists
-      ? character.inventory.map((i) => (i.id === entry.id ? entry : i))
-      : [...character.inventory, entry];
+      ? character.inventory.map((i) => (i.id === normalized.id ? normalized : i))
+      : [...character.inventory, normalized];
     onChange({ ...character, inventory: next, updatedAt: new Date().toISOString() });
     setEditingItem(null);
   };
@@ -66,7 +70,11 @@ export function GearTab({
       ...character,
       inventory: character.inventory.map((i) =>
         i.id === item.id
-          ? { ...i, attuned: !i.attuned, requiresAttunement: true }
+          ? {
+              ...i,
+              attuned: !i.attuned,
+              requiresAttunement: !i.attuned ? true : i.requiresAttunement,
+            }
           : i
       ),
       updatedAt: new Date().toISOString(),
@@ -420,10 +428,10 @@ export function GearTab({
               <span className="text-xs text-[var(--muted)]">Quantity</span>
               <input
                 type="number"
-                min={0}
+                min={1}
                 value={editingItem.qty}
                 onChange={(e) =>
-                  setEditingItem({ ...editingItem, qty: Math.max(0, Number(e.target.value) || 0) })
+                  setEditingItem({ ...editingItem, qty: Math.max(1, Number(e.target.value) || 1) })
                 }
                 className="codex-input w-full px-3 py-2 font-mono mt-1 tabular-nums"
               />

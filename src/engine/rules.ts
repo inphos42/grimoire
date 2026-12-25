@@ -102,12 +102,12 @@ export const CONDITIONS_2024: {
   },
   {
     name: 'Grappled',
-    summary: 'Speed becomes 0; Disadvantage on attacks against targets other than grappler.',
+    summary: 'Speed becomes 0 and can’t increase; Disadvantage on attacks against targets other than grappler.',
     setsSpeedZero: true,
   },
   {
     name: 'Incapacitated',
-    summary: 'No Actions, Bonus Actions, or Reactions; Concentration ends; Disadvantage on Initiative.',
+    summary: 'No Actions, Bonus Actions, or Reactions; can’t speak; Concentration ends; Disadvantage on Initiative.',
   },
   {
     name: 'Invisible',
@@ -129,7 +129,7 @@ export const CONDITIONS_2024: {
   },
   {
     name: 'Prone',
-    summary: 'Only crawl or spend half speed to stand; Disadvantage on attacks; melee vs you has Advantage.',
+    summary: 'Only crawl or spend half speed to stand (can’t stand if Speed 0); Disadvantage on attacks; melee vs you has Advantage, ranged (>5 ft) has Disadvantage.',
   },
   {
     name: 'Restrained',
@@ -149,12 +149,12 @@ export const CONDITIONS_2024: {
 
 export const WEAPON_MASTERIES: Record<WeaponMastery, string> = {
   None: 'No active weapon mastery property.',
-  Cleave: 'Once per turn on a hit, make a melee attack against a second creature within 5 ft (no ability mod to damage unless negative).',
-  Graze: 'If your attack roll misses, deal damage equal to the ability modifier used to make the attack.',
+  Cleave: 'Once per turn on a hit, make a melee attack against a second creature within 5 ft that is also within your reach (no ability mod to damage unless negative).',
+  Graze: 'Once per turn if your attack roll misses, deal damage of the weapon’s type equal to the ability modifier used to make the attack.',
   Nick: 'Make the extra attack of the Light property as part of the Attack action instead of a Bonus Action (once per turn).',
   Push: 'On a hit, push a Large or smaller creature up to 10 ft straight away from you.',
   Sap: 'On a hit, the target has Disadvantage on its next attack roll before the start of your next turn.',
-  Slow: 'On a hit that deals damage, reduce the target’s Speed by 10 ft until the start of your next turn.',
+  Slow: 'On a hit that deals damage, reduce the target’s Speed by 10 ft until the start of your next turn (doesn’t stack).',
   Topple: 'On a hit, target makes a CON save (DC 8 + Prof + ability mod) or falls Prone.',
   Vex: 'On a hit that deals damage, gain Advantage on your next attack roll against that creature before end of next turn.',
 };
