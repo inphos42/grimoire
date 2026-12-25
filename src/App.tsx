@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type {
   Character,
+  ClassEntry,
   CompendiumEntry,
   DiceRollResult,
   ImportPreview,
@@ -47,6 +48,8 @@ import { DEFAULT_COMPENDIUM } from './data/compendium';
 import { CharacterAvatar, GrimoireCrest } from './components/GrimoireCrest';
 import { DiceTrayDrawer, FloatingDiceButton, RollBanner } from './components/DiceTray';
 import { CharacterModal } from './components/CharacterModal';
+import { CharacterWizardModal } from './components/CharacterWizardModal';
+import { LevelUpModal } from './components/LevelUpModal';
 import { RestModal } from './components/RestModal';
 import { SheetTab } from './components/SheetTab';
 import { CombatTab } from './components/CombatTab';
@@ -85,6 +88,11 @@ export default function App() {
     open: false,
     mode: 'edit',
   });
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [levelUpState, setLevelUpState] = useState<{
+    open: boolean;
+    presetClasses?: ClassEntry[];
+  }>({ open: false });
   const [restModal, setRestModal] = useState<'short' | 'long' | null>(null);
 
   // Sync theme class on documentElement
@@ -120,7 +128,9 @@ export default function App() {
           }
         }
         if (storedComp && storedComp.length > 0) {
-          setCompendium(storedComp);
+          const existingIds = new Set(storedComp.map((e) => e.id));
+          const missingDefaults = DEFAULT_COMPENDIUM.filter((e) => !existingIds.has(e.id));
+          setCompendium(missingDefaults.length > 0 ? [...storedComp, ...missingDefaults] : storedComp);
         }
         if (storedHistory.length > 0) {
           setRollHistory(storedHistory);
@@ -382,6 +392,7 @@ export default function App() {
             onChange={updateActiveCharacter}
             onRollCheck={handleRollCheck}
             onEditProfile={() => setCharModal({ open: true, mode: 'edit' })}
+            onLevelUp={() => setLevelUpState({ open: true })}
             onOpenRest={(type) => setRestModal(type)}
           />
         )}
@@ -419,7 +430,7 @@ export default function App() {
               setActiveId(id);
               setActiveTab('sheet');
             }}
-            onCreateCharacter={() => setCharModal({ open: true, mode: 'create' })}
+            onCreateCharacter={() => setWizardOpen(true)}
             onDuplicateCharacter={handleDuplicateCharacter}
             onDeleteCharacter={handleDeleteCharacter}
             onAttachEntry={handleAttachEntry}
@@ -476,6 +487,30 @@ export default function App() {
       />
 
       {/* Modals */}
+      <CharacterWizardModal
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onSwitchToQuickEdit={() => {
+          setWizardOpen(false);
+          setCharModal({ open: true, mode: 'create' });
+        }}
+        onCreate={(created) => {
+          setCharacters((prev) => [created, ...prev]);
+          setActiveId(created.id);
+          setActiveTab('sheet');
+          notify(`Created ${created.name}.`);
+        }}
+      />
+      <LevelUpModal
+        open={levelUpState.open}
+        character={activeCharacter}
+        presetClasses={levelUpState.presetClasses}
+        onClose={() => setLevelUpState({ open: false })}
+        onApply={(updated, summary) => {
+          updateActiveCharacter(updated);
+          notify(summary);
+        }}
+      />
       <CharacterModal
         open={charModal.open}
         mode={charModal.mode}
@@ -486,6 +521,11 @@ export default function App() {
         }
         onClose={() => setCharModal((m) => ({ ...m, open: false }))}
         onSave={handleSaveCharacterModal}
+        onSwitchToWizard={() => {
+          setCharModal((m) => ({ ...m, open: false }));
+          setWizardOpen(true);
+        }}
+        onOpenLevelUp={(nextClasses) => setLevelUpState({ open: true, presetClasses: nextClasses })}
       />
       <RestModal
         type={restModal}

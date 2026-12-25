@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  ArrowUpCircle,
   Dices,
   Heart,
   Moon,
@@ -43,12 +44,14 @@ export function SheetTab({
   onChange,
   onRollCheck,
   onEditProfile,
+  onLevelUp,
   onOpenRest,
 }: {
   character: Character;
   onChange: (updated: Character) => void;
   onRollCheck: (label: string, modifier: number) => void;
   onEditProfile: () => void;
+  onLevelUp: () => void;
   onOpenRest: (type: 'short' | 'long') => void;
 }) {
   const [hpAmount, setHpAmount] = useState('5');
@@ -160,6 +163,14 @@ export function SheetTab({
             >
               <Moon className="w-3.5 h-3.5" />
               Long Rest
+            </button>
+            <button
+              type="button"
+              onClick={onLevelUp}
+              className="codex-btn-ghost px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <ArrowUpCircle className="w-3.5 h-3.5" />
+              Level Up
             </button>
             <button
               type="button"

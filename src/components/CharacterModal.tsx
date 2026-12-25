@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import type { AbilityKey, Character, ClassEntry } from '../types/dnd';
 import { getProficiencyBonus } from '../engine/rules';
+import { hasLevelIncrease } from '../engine/creation';
 import {
   checkMulticlassPrerequisites,
   computeHitDicePools,
@@ -32,12 +33,16 @@ export function CharacterModal({
   initial,
   onClose,
   onSave,
+  onSwitchToWizard,
+  onOpenLevelUp,
 }: {
   open: boolean;
   mode: 'create' | 'edit';
   initial: Character;
   onClose: () => void;
   onSave: (updated: Character) => void;
+  onSwitchToWizard?: () => void;
+  onOpenLevelUp?: (nextClasses: ClassEntry[]) => void;
 }) {
   const [draft, setDraft] = useState<Character>(initial);
   const [draftClasses, setDraftClasses] = useState<ClassEntry[]>(() =>
@@ -61,6 +66,8 @@ export function CharacterModal({
   const warlockLevel = getWarlockLevel(draftClasses);
   const pactMagic = getWarlockPactMagic(warlockLevel);
   const prereqWarnings = checkMulticlassPrerequisites(draftClasses, draft.abilities);
+  const levelIncreasedInEdit =
+    mode === 'edit' && hasLevelIncrease(getCharacterClasses(initial), draftClasses);
   const duplicateClassNames = (() => {
     const seen = new Set<string>();
     const dupes = new Set<string>();
@@ -162,6 +169,20 @@ export function CharacterModal({
       }
     >
       <form id="character-profile-form" onSubmit={handleSubmit} className="space-y-4">
+        {mode === 'create' && onSwitchToWizard && (
+          <div className="codex-elevated px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--muted)]">
+              Quick Edit mode — want step-by-step guidance for 2024 species, backgrounds &amp; features?
+            </span>
+            <button
+              type="button"
+              onClick={onSwitchToWizard}
+              className="text-[var(--primary)] font-medium hover:underline whitespace-nowrap"
+            >
+              Use Guided Wizard
+            </button>
+          </div>
+        )}
         <div className="flex items-center gap-4">
           <CharacterAvatar name={draft.name || 'Hero'} portraitUrl={draft.portraitUrl} sizeClass="w-16 h-16" />
           <div className="flex-1 space-y-2">
@@ -389,6 +410,24 @@ export function CharacterModal({
             />
             <span>Auto-calculate 2024 spell slots &amp; Pact Magic on save</span>
           </label>
+
+          {levelIncreasedInEdit && onOpenLevelUp && (
+            <div className="pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--text)]">
+                Class level increased — preview HP, new features &amp; skills before applying?
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLevelUp(draftClasses);
+                }}
+                className="text-[var(--primary)] font-medium hover:underline whitespace-nowrap"
+              >
+                Review New Features
+              </button>
+            </div>
+          )}
         </section>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

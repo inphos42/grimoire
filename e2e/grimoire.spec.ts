@@ -144,4 +144,58 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect(page.getByLabel('Level 1 slot 1')).toBeVisible();
     await expect(page.getByLabel('Level 1 slot 2')).toBeVisible();
   });
+
+  test('creates a new character via the Guided Character Creator wizard', async ({ page }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'New Character' }).click();
+
+    const wizard = page.getByRole('dialog', { name: 'Guided Character Creator' });
+    await expect(wizard).toBeVisible();
+
+    // Step 1: Basics
+    await wizard.getByLabel('Character Name').fill('Sera Vale');
+    await wizard.getByLabel('Starting Level').fill('3');
+    await wizard.getByRole('button', { name: 'Next' }).click();
+
+    // Step 2: Species (pick Elf -> Wood Elf for 35 ft speed)
+    await wizard.getByRole('button', { name: /^Elf/ }).click();
+    await wizard.getByRole('button', { name: /^Wood Elf/ }).click();
+    await expect(wizard.getByText(/Speed 35 ft/)).toBeVisible();
+    await wizard.getByRole('button', { name: 'Next' }).click();
+
+    // Step 3: Background
+    await wizard.getByRole('button', { name: /^Sage/ }).click();
+    await wizard.getByRole('button', { name: 'Next' }).click();
+
+    // Step 4: Class (pick Wizard)
+    await wizard.getByRole('button', { name: /^Wizard/ }).click();
+    await wizard.getByRole('button', { name: 'Evoker' }).click();
+    await wizard.getByRole('button', { name: 'Next' }).click();
+
+    // Step 5: Abilities (switch to Point Buy)
+    await wizard.getByRole('button', { name: 'Point Buy' }).click();
+    await expect(wizard.getByText(/Points: \d+ \/ 27 left/)).toBeVisible();
+    await wizard.getByRole('button', { name: 'Next' }).click();
+
+    // Step 6: Review & Create
+    await expect(wizard.getByText('Sera Vale')).toBeVisible();
+    await expect(wizard.getByText(/Wizard 3 \(Evoker\)/)).toBeVisible();
+    await wizard.getByRole('button', { name: 'Create Character' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Sera Vale' })).toBeVisible();
+    await expect(page.getByText(/Elf \(Wood Elf\) · Wizard 3 \(Evoker\) · Level 3/)).toBeVisible();
+  });
+
+  test('levels up Aldric with the interactive Level-Up Picker preview', async ({ page }) => {
+    await page.getByRole('button', { name: 'Level Up' }).click();
+    const modal = page.getByRole('dialog', { name: /Level Up · Aldric Thorne/ });
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText(/Level 5 → 6/)).toBeVisible();
+    await expect(modal.getByText('Fighter 6: Ability Score Improvement')).toBeVisible();
+
+    await modal.getByRole('button', { name: 'Apply Level Up' }).click();
+
+    await expect(page.getByText(/Fighter 6 \(Battle Master\) · Level 6/)).toBeVisible();
+    await expect(page.getByText('6/6 d10')).toBeVisible();
+  });
 });
