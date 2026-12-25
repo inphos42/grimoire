@@ -243,6 +243,8 @@ export interface Character {
   baseSpeed: number;
   initiativeBonus: number;
   heroicInspiration: boolean;
+  heroicInspirationCount?: number; // 0..heroicInspirationMax
+  heroicInspirationMax?: number; // 1 (2024 RAW) .. 3 (house rule)
   exhaustion: number; // 0..6
   deathSaves: DeathSaves;
   conditions: Condition2024[];

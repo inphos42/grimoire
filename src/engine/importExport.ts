@@ -587,7 +587,27 @@ function parseCharacterCraftCharacter(
       },
       baseSpeed: parseIntSafe((json.baseSpeed ?? json.speed) as number, 30),
       initiativeBonus: parseIntSafe(json.initiativeBonus as number, 0),
-      heroicInspiration: Boolean(json.heroicInspiration),
+      heroicInspiration: (() => {
+        const max = clamp(parseIntSafe(json.heroicInspirationMax as number, 1), 1, 3);
+        const count =
+          typeof json.heroicInspirationCount === 'number' && Number.isFinite(json.heroicInspirationCount)
+            ? clamp(Math.floor(json.heroicInspirationCount), 0, max)
+            : Boolean(json.heroicInspiration)
+              ? 1
+              : 0;
+        return count > 0;
+      })(),
+      heroicInspirationMax: clamp(parseIntSafe(json.heroicInspirationMax as number, 1), 1, 3),
+      heroicInspirationCount: (() => {
+        const max = clamp(parseIntSafe(json.heroicInspirationMax as number, 1), 1, 3);
+        if (
+          typeof json.heroicInspirationCount === 'number' &&
+          Number.isFinite(json.heroicInspirationCount)
+        ) {
+          return clamp(Math.floor(json.heroicInspirationCount), 0, max);
+        }
+        return Boolean(json.heroicInspiration) ? 1 : 0;
+      })(),
       exhaustion: clampExhaustion(parseIntSafe(json.exhaustion as number, 0)),
       deathSaves,
       conditions,

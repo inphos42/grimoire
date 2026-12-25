@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import type { AbilityKey, Character, ClassEntry } from '../types/dnd';
-import { getProficiencyBonus } from '../engine/rules';
+import {
+  getHeroicInspirationMax,
+  getProficiencyBonus,
+  setHeroicInspirationMax,
+} from '../engine/rules';
 import { hasLevelIncrease } from '../engine/creation';
 import {
   checkMulticlassPrerequisites,
@@ -476,7 +480,7 @@ export function CharacterModal({
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <label className="block">
             <span className="text-xs text-[var(--muted)]">Attune Limit</span>
             <input
@@ -500,6 +504,21 @@ export function CharacterModal({
               }
               className="codex-input w-full px-3 py-2 font-mono text-sm mt-1 tabular-nums"
             />
+          </label>
+          <label className="block col-span-2 sm:col-span-1">
+            <span className="text-xs text-[var(--muted)]">Heroic Insp Max</span>
+            <select
+              aria-label="Heroic Inspiration Max"
+              value={getHeroicInspirationMax(draft)}
+              onChange={(e) =>
+                setDraft(setHeroicInspirationMax(draft, Number(e.target.value)))
+              }
+              className="codex-input w-full px-2.5 py-2 font-mono text-sm mt-1 tabular-nums"
+            >
+              <option value={1}>1 (RAW)</option>
+              <option value={2}>2 (House Rule)</option>
+              <option value={3}>3 (House Rule)</option>
+            </select>
           </label>
         </div>
 

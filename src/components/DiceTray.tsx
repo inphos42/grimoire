@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Dices, RotateCcw, Trash2, X } from 'lucide-react';
+import { Dices, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import type { DiceRollResult, RollMode } from '../types/dnd';
 import { isValidDiceExpression } from '../engine/dice';
 import { buildRerollFormula } from '../engine/characterService';
@@ -10,10 +10,14 @@ export function RollBanner({
   roll,
   onDismiss,
   onOpenTray,
+  heroicInspirationCount = 0,
+  onSpendInspirationReroll,
 }: {
   roll: DiceRollResult | null;
   onDismiss: () => void;
   onOpenTray: () => void;
+  heroicInspirationCount?: number;
+  onSpendInspirationReroll?: (roll: DiceRollResult) => void;
 }) {
   if (!roll) return null;
 
@@ -33,62 +37,82 @@ export function RollBanner({
           ? 'Disadvantage'
           : null;
 
+  const canSpendInsp = heroicInspirationCount > 0 && Boolean(onSpendInspirationReroll);
+
   return (
     <div
-      className="fixed top-4 left-1/2 z-50 w-[min(92vw,440px)] animate-banner-in"
+      className="fixed top-4 left-1/2 z-50 w-[min(94vw,460px)] animate-banner-in"
       style={{ transform: 'translateX(-50%)' }}
       role="status"
       aria-live="polite"
     >
       <div
-        className="flex items-center gap-3 px-4 py-3 rounded-xl bg-[var(--surface)] border shadow-2xl"
+        className="flex flex-col gap-2 px-4 py-3 rounded-xl bg-[var(--surface)] border shadow-2xl"
         style={{
           borderColor: accentColor,
           boxShadow: 'var(--shadow-soft)',
         }}
       >
-        <button
-          type="button"
-          onClick={onOpenTray}
-          className="flex items-center gap-3.5 flex-1 min-w-0 text-left"
-        >
-          <div
-            className="w-12 h-12 rounded-lg flex items-center justify-center font-mono text-2xl font-bold tabular-nums shrink-0 border"
-            style={{
-              color: accentColor,
-              borderColor: accentColor,
-              backgroundColor: 'var(--elevated)',
-            }}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenTray}
+            className="flex items-center gap-3.5 flex-1 min-w-0 text-left"
           >
-            {roll.total}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-medium text-sm text-[var(--text)] truncate">
-                {roll.label}
-              </span>
-              {badgeText && (
-                <span
-                  className="text-xs font-semibold shrink-0"
-                  style={{ color: accentColor }}
-                >
-                  · {badgeText}
+            <div
+              className="w-12 h-12 rounded-lg flex items-center justify-center font-mono text-2xl font-bold tabular-nums shrink-0 border"
+              style={{
+                color: accentColor,
+                borderColor: accentColor,
+                backgroundColor: 'var(--elevated)',
+              }}
+            >
+              {roll.total}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-medium text-sm text-[var(--text)] truncate">
+                  {roll.label}
                 </span>
-              )}
+                {badgeText && (
+                  <span
+                    className="text-xs font-semibold shrink-0"
+                    style={{ color: accentColor }}
+                  >
+                    · {badgeText}
+                  </span>
+                )}
+              </div>
+              <div className="font-mono text-xs text-[var(--muted)] truncate mt-0.5 tabular-nums">
+                {roll.formula} → {roll.breakdown}
+              </div>
             </div>
-            <div className="font-mono text-xs text-[var(--muted)] truncate mt-0.5 tabular-nums">
-              {roll.formula} → {roll.breakdown}
-            </div>
+          </button>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss roll result"
+            className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {canSpendInsp && onSpendInspirationReroll && (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+            <span className="font-mono text-[11px] text-[var(--muted)] tabular-nums">
+              Heroic Insp available: {heroicInspirationCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSpendInspirationReroll(roll)}
+              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Spend Insp to Reroll
+            </button>
           </div>
-        </button>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss roll result"
-          className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--hover)]"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        )}
       </div>
     </div>
   );

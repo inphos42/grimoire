@@ -22,11 +22,14 @@ import {
   applyShortRest,
   createEmptyCharacter,
   getExhaustionD20Penalty,
+  getHeroicInspirationCount,
+  spendHeroicInspiration,
 } from './engine/rules';
 import { getCharacterClasses, normalizeCharacter } from './engine/multiclass';
 import {
   applyImportPreview,
   attachCompendiumEntry,
+  buildRerollFormula,
   deleteCharacterFromRoster,
   duplicateCharacter,
 } from './engine/characterService';
@@ -246,6 +249,27 @@ export default function App() {
   const updateActiveCharacter = useCallback((updated: Character) => {
     setCharacters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
   }, []);
+
+  const handleSpendInspirationReroll = useCallback(
+    (roll: DiceRollResult) => {
+      const current = getHeroicInspirationCount(activeCharacter);
+      if (current <= 0) return;
+      const formula = buildRerollFormula(roll);
+      const label = roll.label.endsWith('(Insp)') ? roll.label : `${roll.label} (Insp)`;
+      const res = rollExpression(formula, {
+        label,
+        mode: roll.mode,
+        exhaustionPenalty: roll.exhaustionPenalty,
+      });
+      if (!res) return;
+      const spent = spendHeroicInspiration(activeCharacter);
+      const remaining = getHeroicInspirationCount(spent);
+      updateActiveCharacter(spent);
+      recordRoll(res);
+      notify(`Spent 1 Heroic Inspiration to reroll (${remaining} left).`);
+    },
+    [activeCharacter, updateActiveCharacter, recordRoll, notify]
+  );
 
   const handleSaveCharacterModal = (saved: Character) => {
     if (charModal.mode === 'create') {
@@ -471,6 +495,8 @@ export default function App() {
           setBannerRoll(null);
           setDiceTrayOpen(true);
         }}
+        heroicInspirationCount={getHeroicInspirationCount(activeCharacter)}
+        onSpendInspirationReroll={handleSpendInspirationReroll}
       />
       <FloatingDiceButton onClick={() => setDiceTrayOpen(true)} />
       <DiceTrayDrawer
@@ -542,8 +568,15 @@ export default function App() {
             notify('Cannot take a Long Rest at 0 HP (2024 PHB requires at least 1 HP).');
             return;
           }
-          updateActiveCharacter(applyLongRest(activeCharacter));
-          notify('Long Rest complete: HP, all Hit Dice, slots, and resources restored.');
+          const prevInsp = getHeroicInspirationCount(activeCharacter);
+          const rested = applyLongRest(activeCharacter);
+          const nextInsp = getHeroicInspirationCount(rested);
+          updateActiveCharacter(rested);
+          notify(
+            nextInsp > prevInsp
+              ? `Long Rest complete: HP, Hit Dice, slots, resources restored · +1 Heroic Insp (${nextInsp}).`
+              : 'Long Rest complete: HP, all Hit Dice, slots, and resources restored.'
+          );
         }}
       />
 

@@ -23,11 +23,14 @@ import {
   getArmorClass,
   getEffectiveSpeed,
   getExhaustionD20Penalty,
+  getHeroicInspirationCount,
+  getHeroicInspirationMax,
   getInitiativeBonus,
   getPassiveScore,
   getProficiencyBonus,
   getSaveBonus,
   getSkillBonus,
+  setHeroicInspirationCount,
   SKILLS,
 } from '../engine/rules';
 import {
@@ -323,26 +326,94 @@ export function SheetTab({
 
         {/* Inspiration, Exhaustion, Death Saves */}
         <div className="codex-card p-4 lg:col-span-3 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                onChange({
-                  ...character,
-                  heroicInspiration: !character.heroicInspiration,
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              className={`flex-1 py-2 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                character.heroicInspiration
-                  ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
-                  : 'border-[var(--border-strong)] text-[var(--muted)] hover:text-[var(--text)]'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Heroic Insp {character.heroicInspiration ? 'Ready' : '—'}
-            </button>
-          </div>
+          {(() => {
+            const inspMax = getHeroicInspirationMax(character);
+            const inspCount = getHeroicInspirationCount(character);
+            if (inspMax <= 1) {
+              return (
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange(setHeroicInspirationCount(character, inspCount > 0 ? 0 : 1))
+                    }
+                    className={`flex-1 py-2 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                      inspCount > 0
+                        ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
+                        : 'border-[var(--border-strong)] text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Heroic Insp {inspCount > 0 ? 'Ready' : '—'}
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--primary)]" />
+                    Heroic Insp
+                  </span>
+                  <span className="font-mono text-xs text-[var(--muted)] tabular-nums">
+                    {inspCount}/{inspMax}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1" role="group" aria-label="Heroic Inspiration stacks">
+                    {Array.from({ length: inspMax }, (_, idx) => {
+                      const pipValue = idx + 1;
+                      const filled = pipValue <= inspCount;
+                      return (
+                        <button
+                          key={pipValue}
+                          type="button"
+                          aria-label={`Heroic Inspiration stack ${pipValue}`}
+                          aria-pressed={filled}
+                          onClick={() =>
+                            onChange(
+                              setHeroicInspirationCount(
+                                character,
+                                filled && inspCount === pipValue ? pipValue - 1 : pipValue
+                              )
+                            )
+                          }
+                          className={`min-w-[30px] min-h-[30px] rounded-md border flex items-center justify-center transition-colors ${
+                            filled
+                              ? 'border-[var(--primary)] bg-[var(--primary)]/20 text-[var(--primary)]'
+                              : 'border-[var(--border-strong)] text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={inspCount <= 0}
+                      aria-label="Spend Heroic Inspiration"
+                      onClick={() => onChange(setHeroicInspirationCount(character, inspCount - 1))}
+                      className="codex-btn-ghost min-w-[28px] min-h-[28px] font-mono text-xs disabled:opacity-30"
+                    >
+                      -
+                    </button>
+                    <button
+                      type="button"
+                      disabled={inspCount >= inspMax}
+                      aria-label="Gain Heroic Inspiration"
+                      onClick={() => onChange(setHeroicInspirationCount(character, inspCount + 1))}
+                      className="codex-btn-ghost min-w-[28px] min-h-[28px] font-mono text-xs disabled:opacity-30"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
             <div className="min-w-0">

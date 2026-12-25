@@ -5,6 +5,7 @@ import {
   applyHealing,
   applyLongRest,
   applyShortRest,
+  gainHeroicInspiration,
   getAbilityMod,
   getArmorClass,
   getAttunedCount,
@@ -12,6 +13,8 @@ import {
   getEffectiveSpeed,
   getExhaustionD20Penalty,
   getExhaustionSpeedPenalty,
+  getHeroicInspirationCount,
+  getHeroicInspirationMax,
   getPassiveScore,
   getProficiencyBonus,
   getSaveBonus,
@@ -20,7 +23,10 @@ import {
   getSpellSaveDC,
   getTotalGold,
   getTotalWeight,
+  setHeroicInspirationCount,
+  setHeroicInspirationMax,
   SPEED_ZERO_CONDITIONS,
+  spendHeroicInspiration,
 } from '../src/engine/rules';
 import { aCharacter, anItem, aResource } from './helpers/builders';
 import { createStubClock, createSequentialIdGenerator } from './helpers/doubles';
@@ -267,5 +273,60 @@ describe('D&D 2024 rules engine (Chicago-style state & invariant tests)', () => 
     assert.equal(char.id, 'char-1');
     assert.equal(char.updatedAt, '2026-01-01T00:00:00.000Z');
     assert.deepEqual(ids.calls, ['char']);
+  });
+
+  it('supports per-character Heroic Inspiration stacks (1..3), clamps when lowering max, and falls back from legacy boolean', () => {
+    const clock = createStubClock('2026-12-25T14:00:00.000Z');
+    const legacy = {
+      ...aCharacter().build(),
+      heroicInspiration: true,
+      heroicInspirationCount: undefined,
+      heroicInspirationMax: undefined,
+    };
+    assert.equal(getHeroicInspirationMax(legacy), 1);
+    assert.equal(getHeroicInspirationCount(legacy), 1);
+
+    const houseRule = setHeroicInspirationMax(legacy, 3, clock.clock);
+    assert.equal(getHeroicInspirationMax(houseRule), 3);
+    assert.equal(getHeroicInspirationCount(houseRule), 1);
+
+    const capped = gainHeroicInspiration(houseRule, 5, clock.clock);
+    assert.equal(capped.heroicInspirationCount, 3);
+    assert.equal(capped.heroicInspiration, true);
+
+    const spent = spendHeroicInspiration(capped, clock.clock);
+    assert.equal(spent.heroicInspirationCount, 2);
+    assert.equal(spent.heroicInspiration, true);
+
+    const lowered = setHeroicInspirationMax(capped, 2, clock.clock);
+    assert.equal(lowered.heroicInspirationMax, 2);
+    assert.equal(lowered.heroicInspirationCount, 2);
+
+    const zeroed = setHeroicInspirationCount(lowered, 0, clock.clock);
+    assert.equal(zeroed.heroicInspirationCount, 0);
+    assert.equal(zeroed.heroicInspiration, false);
+  });
+
+  it('stacks +1 Heroic Inspiration on Long Rest for Humans up to max, and leaves non-Humans unchanged', () => {
+    const clock = createStubClock('2026-12-25T23:00:00.000Z');
+    const human = setHeroicInspirationCount(
+      setHeroicInspirationMax({ ...aCharacter().withHp(20, 40).build(), species: 'Human' }, 3, clock.clock),
+      1,
+      clock.clock
+    );
+    const afterOne = applyLongRest(human, clock.clock);
+    assert.equal(afterOne.heroicInspirationCount, 2);
+    const afterTwo = applyLongRest(afterOne, clock.clock);
+    assert.equal(afterTwo.heroicInspirationCount, 3);
+    const afterThree = applyLongRest(afterTwo, clock.clock);
+    assert.equal(afterThree.heroicInspirationCount, 3);
+
+    const elf = setHeroicInspirationCount(
+      setHeroicInspirationMax({ ...aCharacter().withHp(20, 40).build(), species: 'Elf (Wood Elf)' }, 3, clock.clock),
+      0,
+      clock.clock
+    );
+    const elfRested = applyLongRest(elf, clock.clock);
+    assert.equal(elfRested.heroicInspirationCount, 0);
   });
 });

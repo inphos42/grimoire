@@ -198,4 +198,32 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect(page.getByText(/Fighter 6 \(Battle Master\) · Level 6/)).toBeVisible();
     await expect(page.getByText('6/6 d10')).toBeVisible();
   });
+
+  test('supports per-character Heroic Inspiration stacks (max 3), Long Rest stacking, and Spend Insp reroll banner button', async ({
+    page,
+  }) => {
+    // Enable max 3 house rule for Aldric (Human, starts with 1 Heroic Insp)
+    await page.getByRole('button', { name: 'Edit Profile' }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit Profile' });
+    await edit.getByLabel('Heroic Inspiration Max').selectOption('3');
+    await edit.getByRole('button', { name: 'Save Changes' }).click();
+
+    await expect(page.getByText('1/3')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Heroic Inspiration stacks' }).getByRole('button')).toHaveCount(3);
+
+    // Long Rest stacks +1 for Human (Resourceful): 1/3 -> 2/3
+    await page.getByRole('button', { name: 'Long Rest' }).click();
+    await page.getByRole('button', { name: 'Take Long Rest' }).click();
+    await expect(page.getByText('2/3')).toBeVisible();
+
+    // Roll Initiative -> spend 1 Heroic Insp directly from Roll Banner -> 1/3
+    await page.getByRole('button', { name: /Initiative/i }).click();
+    const banner = page.getByRole('status').filter({ hasText: 'Spend Insp to Reroll' });
+    await expect(banner).toBeVisible();
+    await expect(banner.getByText('Heroic Insp available: 2')).toBeVisible();
+    await banner.getByRole('button', { name: 'Spend Insp to Reroll' }).click();
+
+    await expect(page.getByText('1/3')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '(Insp)' })).toBeVisible();
+  });
 });

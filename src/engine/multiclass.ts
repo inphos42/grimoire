@@ -14,6 +14,8 @@ import {
   clampLevel,
   createEmptySpellSlots,
   getAbilityMod,
+  getHeroicInspirationCount,
+  getHeroicInspirationMax,
   getProficiencyBonus,
   MAX_SPELL_SLOT_LEVEL,
   MIN_SPELL_SLOT_LEVEL,
@@ -438,11 +440,16 @@ export function normalizeCharacter(raw: Character): Character {
     raw.hitDicePools && raw.hitDicePools.length > 0
       ? raw.hitDicePools
       : computeHitDicePools(classes, raw.hitDice ? [raw.hitDice] : undefined);
+  const inspMax = getHeroicInspirationMax(raw);
+  const inspCount = getHeroicInspirationCount(raw);
   return {
     ...raw,
     classes,
     hitDicePools: pools,
     hitDice: pools[0],
     level: getTotalClassLevel(classes),
+    heroicInspiration: inspCount > 0,
+    heroicInspirationCount: inspCount,
+    heroicInspirationMax: inspMax,
   };
 }

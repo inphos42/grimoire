@@ -32,6 +32,8 @@ export const DEFAULT_BASE_SPEED = 30;
 export const DEFAULT_HIT_DIE = 10;
 export const DEFAULT_HP = 10;
 export const DEFAULT_ABILITY_SCORE = 10;
+export const MIN_HEROIC_INSPIRATION_MAX = 1;
+export const MAX_HEROIC_INSPIRATION_MAX = 3;
 
 export const COIN_TO_GOLD_RATES: Record<keyof CoinPurse, number> = {
   cp: 0.01,
@@ -192,6 +194,85 @@ export function clampLevel(level: number): number {
 
 export function clampExhaustion(exhaustion: number): number {
   return clamp(Math.floor(exhaustion || MIN_EXHAUSTION), MIN_EXHAUSTION, MAX_EXHAUSTION);
+}
+
+export function getHeroicInspirationMax(
+  character: Pick<Character, 'heroicInspirationMax'>
+): number {
+  const raw = character.heroicInspirationMax;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return MIN_HEROIC_INSPIRATION_MAX;
+  }
+  return clamp(Math.floor(raw), MIN_HEROIC_INSPIRATION_MAX, MAX_HEROIC_INSPIRATION_MAX);
+}
+
+export function getHeroicInspirationCount(
+  character: Pick<Character, 'heroicInspiration' | 'heroicInspirationCount' | 'heroicInspirationMax'>
+): number {
+  const max = getHeroicInspirationMax(character);
+  if (typeof character.heroicInspirationCount === 'number' && Number.isFinite(character.heroicInspirationCount)) {
+    return clamp(Math.floor(character.heroicInspirationCount), 0, max);
+  }
+  return character.heroicInspiration ? 1 : 0;
+}
+
+export function setHeroicInspirationCount(
+  character: Character,
+  nextCount: number,
+  clock: Clock = systemClock
+): Character {
+  const max = getHeroicInspirationMax(character);
+  const count = clamp(Math.floor(nextCount || 0), 0, max);
+  return {
+    ...character,
+    heroicInspiration: count > 0,
+    heroicInspirationCount: count,
+    heroicInspirationMax: max,
+    updatedAt: clock.isoNow(),
+  };
+}
+
+export function setHeroicInspirationMax(
+  character: Character,
+  nextMax: number,
+  clock: Clock = systemClock
+): Character {
+  const max = clamp(
+    Math.floor(nextMax || MIN_HEROIC_INSPIRATION_MAX),
+    MIN_HEROIC_INSPIRATION_MAX,
+    MAX_HEROIC_INSPIRATION_MAX
+  );
+  const count = clamp(getHeroicInspirationCount(character), 0, max);
+  return {
+    ...character,
+    heroicInspiration: count > 0,
+    heroicInspirationCount: count,
+    heroicInspirationMax: max,
+    updatedAt: clock.isoNow(),
+  };
+}
+
+export function gainHeroicInspiration(
+  character: Character,
+  amount = 1,
+  clock: Clock = systemClock
+): Character {
+  const delta = Math.max(0, Math.floor(amount));
+  if (delta === 0) return character;
+  return setHeroicInspirationCount(character, getHeroicInspirationCount(character) + delta, clock);
+}
+
+export function spendHeroicInspiration(
+  character: Character,
+  clock: Clock = systemClock
+): Character {
+  const current = getHeroicInspirationCount(character);
+  if (current <= 0) return character;
+  return setHeroicInspirationCount(character, current - 1, clock);
+}
+
+export function isHumanSpecies(speciesName: string): boolean {
+  return /\bhuman\b/i.test(speciesName);
 }
 
 export function createEmptySpellSlots(): Record<number, SpellSlotLevel> {
@@ -468,6 +549,11 @@ export function applyLongRest(
     return character;
   }
   const restoredPools = character.hitDicePools?.map((p) => ({ ...p, current: p.max }));
+  const inspMax = getHeroicInspirationMax(character);
+  const baseInspCount = getHeroicInspirationCount(character);
+  const nextInspCount = isHumanSpecies(character.species)
+    ? Math.min(inspMax, baseInspCount + 1)
+    : baseInspCount;
   return {
     ...character,
     hp: {
@@ -481,6 +567,9 @@ export function applyLongRest(
     },
     hitDicePools: restoredPools,
     deathSaves: { successes: 0, failures: 0 },
+    heroicInspiration: nextInspCount > 0,
+    heroicInspirationCount: nextInspCount,
+    heroicInspirationMax: inspMax,
     exhaustion: Math.max(MIN_EXHAUSTION, character.exhaustion - 1),
     resources: character.resources.map((r) =>
       r.recharge === 'Short' || r.recharge === 'Long' || r.recharge === 'Daily'
@@ -514,7 +603,7 @@ export function createEmptyCharacter(
   const clock = deps?.clock ?? systemClock;
   const idGenerator = deps?.idGenerator ?? defaultIdGenerator;
 
-  return {
+  const base: Character = {
     id: idGenerator.next('char'),
     name: 'Unnamed Adventurer',
     species: 'Human',
@@ -530,6 +619,8 @@ export function createEmptyCharacter(
     baseSpeed: DEFAULT_BASE_SPEED,
     initiativeBonus: 0,
     heroicInspiration: false,
+    heroicInspirationCount: 0,
+    heroicInspirationMax: MIN_HEROIC_INSPIRATION_MAX,
     exhaustion: MIN_EXHAUSTION,
     deathSaves: { successes: 0, failures: 0 },
     conditions: [],
@@ -564,6 +655,20 @@ export function createEmptyCharacter(
     updatedAt: clock.isoNow(),
     ...overrides,
   };
+
+  const inspMax = getHeroicInspirationMax({
+    heroicInspirationMax: overrides?.heroicInspirationMax ?? MIN_HEROIC_INSPIRATION_MAX,
+  });
+  const inspCount =
+    overrides?.heroicInspirationCount !== undefined
+      ? clamp(Math.floor(overrides.heroicInspirationCount), 0, inspMax)
+      : overrides?.heroicInspiration
+        ? 1
+        : 0;
+  base.heroicInspirationMax = inspMax;
+  base.heroicInspirationCount = inspCount;
+  base.heroicInspiration = inspCount > 0;
+  return base;
 }
 
 /** Allows only root-relative paths or http(s) URLs for character portraits. */

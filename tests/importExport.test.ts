@@ -126,6 +126,8 @@ describe('import/export service (London-style collaborator tests)', () => {
       portraitUrl: '/src/assets/images/portrait_lyra_1798141194889.jpg',
       initiativeBonus: 2,
       heroicInspiration: true,
+      heroicInspirationCount: 2,
+      heroicInspirationMax: 3,
       exhaustion: 3,
       deathSaves: { successes: 2, failures: 1 },
       conditions: ['Prone', 'Concentrated' as never, 'Blinded'],
@@ -185,6 +187,8 @@ describe('import/export service (London-style collaborator tests)', () => {
     assert.equal(imported.portraitUrl, hero.portraitUrl);
     assert.equal(imported.initiativeBonus, 2);
     assert.equal(imported.heroicInspiration, true);
+    assert.equal(imported.heroicInspirationCount, 2);
+    assert.equal(imported.heroicInspirationMax, 3);
     assert.equal(imported.exhaustion, 3);
     assert.deepEqual(imported.deathSaves, { successes: 2, failures: 1 });
     assert.deepEqual(imported.conditions, ['Prone', 'Blinded']);
