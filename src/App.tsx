@@ -3,6 +3,7 @@ import {
   Backpack,
   BookOpen,
   Moon,
+  PawPrint,
   ScrollText,
   Sparkles,
   Sun,
@@ -26,6 +27,7 @@ import {
   spendHeroicInspiration,
 } from './engine/rules';
 import { getCharacterClasses, normalizeCharacter } from './engine/multiclass';
+import { applyCompanionsLongRest } from './engine/companions';
 import {
   applyImportPreview,
   attachCompendiumEntry,
@@ -58,6 +60,7 @@ import { SheetTab } from './components/SheetTab';
 import { CombatTab } from './components/CombatTab';
 import { SpellsTab } from './components/SpellsTab';
 import { GearTab } from './components/GearTab';
+import { CompanionsTab } from './components/CompanionsTab';
 import { LibraryTab } from './components/LibraryTab';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: typeof ScrollText }[] = [
@@ -65,6 +68,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof ScrollText }[] = [
   { id: 'combat', label: 'Combat', icon: Swords },
   { id: 'spells', label: 'Spells', icon: Sparkles },
   { id: 'gear', label: 'Gear', icon: Backpack },
+  { id: 'companions', label: 'Companions', icon: PawPrint },
   { id: 'library', label: 'Library', icon: BookOpen },
 ];
 
@@ -131,9 +135,17 @@ export default function App() {
           }
         }
         if (storedComp && storedComp.length > 0) {
-          const existingIds = new Set(storedComp.map((e) => e.id));
+          const defaultById = new Map(DEFAULT_COMPENDIUM.map((e) => [e.id, e]));
+          const enriched = storedComp.map((entry) => {
+            const def = defaultById.get(entry.id);
+            if (def?.companionData && !entry.companionData) {
+              return { ...entry, companionData: def.companionData };
+            }
+            return entry;
+          });
+          const existingIds = new Set(enriched.map((e) => e.id));
           const missingDefaults = DEFAULT_COMPENDIUM.filter((e) => !existingIds.has(e.id));
-          setCompendium(missingDefaults.length > 0 ? [...storedComp, ...missingDefaults] : storedComp);
+          setCompendium(missingDefaults.length > 0 ? [...enriched, ...missingDefaults] : enriched);
         }
         if (storedHistory.length > 0) {
           setRollHistory(storedHistory);
@@ -443,6 +455,15 @@ export default function App() {
             onNotify={notify}
           />
         )}
+        {activeTab === 'companions' && (
+          <CompanionsTab
+            character={activeCharacter}
+            onChange={updateActiveCharacter}
+            onRollCheck={handleRollCheck}
+            onRollFormula={handleRollFormula}
+            onNotify={notify}
+          />
+        )}
         {activeTab === 'library' && (
           <LibraryTab
             characters={characters}
@@ -467,7 +488,7 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--border)] grid grid-cols-5 h-16 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--border)] grid grid-cols-6 h-16 pb-safe"
       >
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
@@ -476,12 +497,12 @@ export default function App() {
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors px-0.5 min-w-0 ${
                 active ? 'text-[var(--primary)]' : 'text-[var(--muted)]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span>{label}</span>
+              <Icon className="w-5 h-5 shrink-0" />
+              <span className="truncate max-w-full">{label}</span>
             </button>
           );
         })}
@@ -569,12 +590,18 @@ export default function App() {
             return;
           }
           const prevInsp = getHeroicInspirationCount(activeCharacter);
-          const rested = applyLongRest(activeCharacter);
+          const baseRested = applyLongRest(activeCharacter);
+          const { companions: healedCompanions, healedCount } =
+            applyCompanionsLongRest(baseRested);
+          const rested = { ...baseRested, companions: healedCompanions };
           const nextInsp = getHeroicInspirationCount(rested);
           updateActiveCharacter(rested);
+          const extras: string[] = [];
+          if (nextInsp > prevInsp) extras.push(`+1 Heroic Insp (${nextInsp})`);
+          if (healedCount > 0) extras.push(`${healedCount} companion(s) healed`);
           notify(
-            nextInsp > prevInsp
-              ? `Long Rest complete: HP, Hit Dice, slots, resources restored · +1 Heroic Insp (${nextInsp}).`
+            extras.length > 0
+              ? `Long Rest complete: HP, Hit Dice, slots, resources restored · ${extras.join(' · ')}.`
               : 'Long Rest complete: HP, all Hit Dice, slots, and resources restored.'
           );
         }}

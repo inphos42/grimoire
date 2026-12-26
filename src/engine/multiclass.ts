@@ -451,5 +451,7 @@ export function normalizeCharacter(raw: Character): Character {
     heroicInspiration: inspCount > 0,
     heroicInspirationCount: inspCount,
     heroicInspirationMax: inspMax,
+    companions: Array.isArray(raw.companions) ? raw.companions : [],
+    containers: Array.isArray(raw.containers) ? raw.containers : [],
   };
 }

@@ -5,8 +5,10 @@ import type {
   CompendiumCategory,
   CompendiumEntry,
   Condition2024,
+  ContainerWeightRule,
   HitDicePool,
   ImportPreview,
+  InventoryContainer,
   ItemCategory,
   SkillKey,
   SkillLevel,
@@ -40,6 +42,7 @@ import {
   lookupClassRule,
   syncCharacterClasses,
 } from './multiclass';
+import { sanitizeContainers } from './containers';
 
 export interface ImportDependencies {
   xmlParser?: XmlParser;
@@ -634,6 +637,11 @@ function parseCharacterCraftCharacter(
       },
       notes: String(json.notes ?? ''),
       backstory: String(json.backstory ?? ''),
+      companions: Array.isArray(json.companions)
+        ? (json.companions as Character['companions'])!.filter(
+            (c) => c && typeof c === 'object' && typeof c.name === 'string'
+          )
+        : [],
     },
     deps
   );
@@ -800,8 +808,51 @@ function parseCharacterCraftCharacter(
     char.spellcasting.concentratingSpellId = null;
   }
 
+  const containerIdMap = new Map<string, string>();
+  if (Array.isArray(json.containers)) {
+    const rawContainers = json.containers as Record<string, unknown>[];
+    const staged: { oldParentId: string | null; container: InventoryContainer }[] = [];
+    for (const c of rawContainers) {
+      if (!c || typeof c !== 'object' || typeof c.name !== 'string') continue;
+      const oldId = typeof c.id === 'string' ? c.id : '';
+      const newId = deps.idGenerator.next('bag');
+      if (oldId) containerIdMap.set(oldId, newId);
+      const rawRule = String(c.weightRule ?? 'normal');
+      const weightRule: ContainerWeightRule =
+        rawRule === 'weightless-contents' || rawRule === 'stored' ? rawRule : 'normal';
+      const capRaw = c.capacity;
+      const capacity =
+        capRaw === null || capRaw === undefined || capRaw === ''
+          ? null
+          : Math.max(0, parseFloatSafe(capRaw as number, 0));
+      staged.push({
+        oldParentId: typeof c.parentId === 'string' && c.parentId ? c.parentId : null,
+        container: {
+          id: newId,
+          name: c.name,
+          parentId: null,
+          weight: Math.max(0, parseFloatSafe(c.weight as number, 0)),
+          capacity,
+          weightRule,
+          collapsed: Boolean(c.collapsed),
+          notes: c.notes ? String(c.notes) : undefined,
+        },
+      });
+    }
+    char.containers = sanitizeContainers(
+      staged.map(({ oldParentId, container }) => ({
+        ...container,
+        parentId: oldParentId ? (containerIdMap.get(oldParentId) ?? null) : null,
+      }))
+    );
+  }
+
   if (Array.isArray(json.inventory)) {
     for (const it of json.inventory as Record<string, unknown>[]) {
+      const rawContainerId = typeof it.containerId === 'string' ? it.containerId : '';
+      const mappedContainerId = rawContainerId
+        ? (containerIdMap.get(rawContainerId) ?? null)
+        : null;
       char.inventory.push({
         id: deps.idGenerator.next('inv'),
         name: String(it.name ?? 'Item'),
@@ -812,6 +863,7 @@ function parseCharacterCraftCharacter(
         equipped: Boolean(it.equipped),
         requiresAttunement: Boolean(it.requiresAttunement),
         attuned: Boolean(it.attuned),
+        containerId: mappedContainerId,
         notes: it.notes ? String(it.notes) : undefined,
       });
     }

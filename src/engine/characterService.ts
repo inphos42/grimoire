@@ -51,6 +51,16 @@ export function attachCompendiumEntry(
     next.features = [...next.features, { ...entry.featureData, id: idGenerator.next('feat') }];
     attachedTo.push('Features');
   }
+  if (entry.companionData) {
+    const cloned = structuredClone(entry.companionData);
+    const companion = {
+      ...cloned,
+      id: idGenerator.next('cmp'),
+      actions: cloned.actions.map((a) => ({ ...a, id: idGenerator.next('act') })),
+    };
+    next.companions = [...(next.companions ?? []), companion];
+    attachedTo.push('Companions');
+  }
 
   if (attachedTo.length === 0) {
     return { character, attachedTo };

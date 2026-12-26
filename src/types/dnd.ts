@@ -83,7 +83,7 @@ export type CompendiumCategory =
   | 'Backgrounds'
   | 'Monsters';
 
-export type NavTab = 'sheet' | 'combat' | 'spells' | 'gear' | 'library';
+export type NavTab = 'sheet' | 'combat' | 'spells' | 'gear' | 'companions' | 'library';
 
 export type RollMode = 'normal' | 'advantage' | 'disadvantage';
 
@@ -199,6 +199,19 @@ export interface PactMagicPool {
   max: number;
 }
 
+export type ContainerWeightRule = 'normal' | 'weightless-contents' | 'stored';
+
+export interface InventoryContainer {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  weight: number; // container's own empty weight (lb)
+  capacity?: number | null; // optional max contents weight (lb)
+  weightRule: ContainerWeightRule;
+  collapsed?: boolean;
+  notes?: string;
+}
+
 export interface InventoryItem {
   id: string;
   name: string;
@@ -209,6 +222,7 @@ export interface InventoryItem {
   equipped: boolean;
   requiresAttunement: boolean;
   attuned: boolean;
+  containerId?: string | null;
   notes?: string;
 }
 
@@ -218,6 +232,60 @@ export interface CoinPurse {
   ep: number;
   gp: number;
   pp: number;
+}
+
+export type CompanionKind =
+  | 'Familiar'
+  | 'Pet'
+  | 'Companion'
+  | 'Mount'
+  | 'Sidekick'
+  | 'Summon';
+
+export type CompanionScalingMode = 'none' | 'beast-land' | 'beast-sky' | 'beast-sea';
+
+export type CompanionActionKind = 'Attack' | 'Action' | 'Bonus' | 'Reaction';
+
+export interface CompanionAction {
+  id: string;
+  name: string;
+  kind: CompanionActionKind;
+  toHit?: number | null;
+  damageDice?: string;
+  damageBonus?: number | null;
+  damageType?: string;
+  range?: string;
+  description: string;
+}
+
+export interface Companion {
+  id: string;
+  name: string;
+  kind: CompanionKind;
+  creatureType: string;
+  size: 'Tiny' | 'Small' | 'Medium' | 'Large' | 'Huge';
+  ac: number;
+  hp: {
+    current: number;
+    max: number;
+    temp: number;
+  };
+  speed: string;
+  initiativeBonus: number;
+  proficiencyBonus: number;
+  abilities: AbilityScores;
+  saves: SavingThrowProficiencies;
+  skills: Partial<Record<SkillKey, SkillLevel>>;
+  senses: string;
+  languages: string;
+  conditions: Condition2024[];
+  actions: CompanionAction[];
+  traits: string;
+  notes: string;
+  active: boolean;
+  autoHealOnLongRest: boolean;
+  scalingMode?: CompanionScalingMode;
+  presetId?: string;
 }
 
 export interface Character {
@@ -265,8 +333,10 @@ export interface Character {
     spells: SpellEntry[];
   };
   inventory: InventoryItem[];
+  containers?: InventoryContainer[];
   attunementLimit: number;
   coins: CoinPurse;
+  companions?: Companion[];
   notes: string;
   backstory: string;
   updatedAt: string;
@@ -284,6 +354,7 @@ export interface CompendiumEntry {
   itemData?: Omit<InventoryItem, 'id'>;
   featureData?: Omit<FeatureEntry, 'id'>;
   attackData?: Omit<AttackEntry, 'id'>;
+  companionData?: Omit<Companion, 'id'>;
   stats?: Record<string, string>;
 }
 

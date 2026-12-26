@@ -114,7 +114,7 @@ test.describe('Grimoire E2E user journeys', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileNav = page.getByLabel('Mobile navigation');
     await expect(mobileNav).toBeVisible();
-    await expect(mobileNav.getByRole('button')).toHaveCount(5);
+    await expect(mobileNav.getByRole('button')).toHaveCount(6);
     await expect(page.getByLabel('Primary navigation')).toBeHidden();
   });
 
@@ -225,5 +225,83 @@ test.describe('Grimoire E2E user journeys', () => {
 
     await expect(page.getByText('1/3')).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: '(Insp)' })).toBeVisible();
+  });
+
+  test('adds a built-in companion on Companions tab, tracks damage, rolls attack, and heals on Long Rest', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
+    await expect(page.getByRole('heading', { name: 'Companions', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add Preset' }).click();
+    const modal = page.getByRole('dialog', { name: 'Add Companion from Preset' });
+    await modal.getByRole('button', { name: /^Mastiff/ }).click();
+
+    await expect(page.getByRole('heading', { name: 'Mastiff' })).toBeVisible();
+    await expect(page.getByText('5 / 5')).toBeVisible();
+
+    // Deal 3 damage: 5 -> 2
+    await page.getByLabel('Mastiff HP adjustment').fill('3');
+    await page.getByRole('button', { name: 'Dmg', exact: true }).click();
+    await expect(page.getByText('2 / 5')).toBeVisible();
+
+    // Roll Mastiff's Bite attack
+    await page.getByRole('button', { name: 'Roll Mastiff Bite hit' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Mastiff Bite Hit' })).toBeVisible();
+
+    // Long Rest restores Mastiff HP to 5 / 5
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Sheet' }).click();
+    await page.getByRole('button', { name: 'Long Rest' }).click();
+    await page.getByRole('button', { name: 'Take Long Rest' }).click();
+
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
+    await expect(page.getByText('5 / 5')).toBeVisible();
+  });
+
+  test('attaches a Monster from Library directly to the Companions tab', async ({ page }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByPlaceholder('Search compendium...').fill('Owlbear');
+    await page.getByRole('button', { name: '+ Attach' }).first().click();
+
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
+    await expect(page.getByRole('heading', { name: 'Owlbear' })).toBeVisible();
+    await expect(page.getByText('59 / 59')).toBeVisible();
+  });
+
+  test('organizes inventory into nested bags with Bag of Holding weight exclusion', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Gear' }).click();
+
+    // Add Bag of Holding preset
+    await page.getByRole('button', { name: 'Add Bag' }).click();
+    const bagDialog = page.getByRole('dialog', { name: 'Add Bag or Container' });
+    await bagDialog.getByRole('button', { name: /Bag of Holding/ }).click();
+    await bagDialog.getByRole('button', { name: 'Save Bag' }).click();
+    await expect(page.getByRole('heading', { name: 'Bag of Holding' })).toBeVisible();
+
+    // Add a heavy item inside Bag of Holding (100 lb)
+    await page.getByRole('button', { name: 'Add item to Bag of Holding' }).click();
+    const itemDialog = page.getByRole('dialog', { name: 'Inventory Item' });
+    await itemDialog.getByLabel('Item Name').fill('Iron Statue');
+    await itemDialog.getByLabel('Weight (lb each)').fill('100');
+    await itemDialog.getByRole('button', { name: 'Save Item' }).click();
+
+    // Bag of Holding tracks raw contents (100 / 500 lb) and excludes the 100 lb from carried capacity
+    await expect(page.getByText('Contents: 100 / 500 lb')).toBeVisible();
+    await expect(page.getByText('100 lb excluded')).toBeVisible();
+
+    // Add a nested Pouch inside Bag of Holding
+    await page.getByRole('button', { name: 'Add sub-bag inside Bag of Holding' }).click();
+    const subBagDialog = page.getByRole('dialog', { name: 'Add Bag or Container' });
+    await subBagDialog.getByRole('button', { name: /Pouch/ }).click();
+    await subBagDialog.getByRole('button', { name: 'Save Bag' }).click();
+    await expect(page.getByRole('heading', { name: 'Pouch' })).toBeVisible();
+
+    // Deleting Bag of Holding promotes Iron Statue and Pouch to On Person instead of deleting them
+    await page.getByRole('button', { name: 'Delete Bag of Holding' }).click();
+    await expect(page.getByRole('heading', { name: 'Bag of Holding' })).toHaveCount(0);
+    await expect(page.getByText('Iron Statue')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pouch' })).toBeVisible();
   });
 });

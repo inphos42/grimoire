@@ -303,7 +303,11 @@ export function LibraryTab({
           <div className="divide-y divide-[var(--border)] max-h-[420px] overflow-y-auto pr-1">
             {filteredComp.map((entry) => {
               const canAttach = Boolean(
-                entry.spellData || entry.itemData || entry.featureData || entry.attackData
+                entry.spellData ||
+                  entry.itemData ||
+                  entry.featureData ||
+                  entry.attackData ||
+                  entry.companionData
               );
               return (
                 <div
@@ -533,7 +537,8 @@ export function LibraryTab({
               {(inspectEntry.spellData ||
                 inspectEntry.itemData ||
                 inspectEntry.featureData ||
-                inspectEntry.attackData) && (
+                inspectEntry.attackData ||
+                inspectEntry.companionData) && (
                 <button
                   type="button"
                   onClick={() => {
