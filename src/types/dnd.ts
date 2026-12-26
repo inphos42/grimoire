@@ -386,6 +386,7 @@ export interface DiceRollResult {
 
 export type ImportFormat =
   | 'fight-club-character'
+  | 'game-master-character'
   | 'fight-club-compendium'
   | 'character-craft-character'
   | 'character-craft-compendium'

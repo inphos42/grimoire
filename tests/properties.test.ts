@@ -141,6 +141,8 @@ describe('domain invariants (property-based tests)', () => {
     assert.equal(isSafeImageUrl('//evil.example/a.png'), false);
     assert.equal(isSafeImageUrl('javascript:alert(1)'), false);
     assert.equal(isSafeImageUrl('data:text/html,<script>alert(1)</script>'), false);
+    assert.equal(isSafeImageUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+    assert.equal(isSafeImageUrl('data:image/jpeg;base64,/9j/4AAQ'), true);
     assert.equal(isSafeImageUrl(''), false);
 
     const malicious = aCharacter()

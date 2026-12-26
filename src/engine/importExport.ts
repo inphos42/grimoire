@@ -30,11 +30,15 @@ import {
   clampLevel,
   CONDITIONS_2024,
   createEmptyCharacter,
+  getAbilityMod,
   getArmorClass,
+  getProficiencyBonus,
+  isSafeImageUrl,
   SKILLS,
 } from './rules';
 import {
   checkMulticlassPrerequisites,
+  CORE_CLASS_NAMES,
   createClassEntry,
   getCharacterClasses,
   getDefaultSpellcastingAbility,
@@ -937,6 +941,298 @@ function parseCharacterCraftCompendium(
   };
 }
 
+const ABILITY_NAME_MAP: Record<string, AbilityKey> = {
+  strength: 'str',
+  str: 'str',
+  dexterity: 'dex',
+  dex: 'dex',
+  constitution: 'con',
+  con: 'con',
+  intelligence: 'int',
+  int: 'int',
+  wisdom: 'wis',
+  wis: 'wis',
+  charisma: 'cha',
+  cha: 'cha',
+};
+
+function decodeRawPortraitToDataUrl(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('data:')) {
+    return isSafeImageUrl(trimmed) ? trimmed : undefined;
+  }
+  const cleaned = trimmed.replace(/\s+/g, '');
+  if (/^[A-Za-z0-9+/=]+$/.test(cleaned) && cleaned.length >= 32) {
+    let mime: string | undefined;
+    if (cleaned.startsWith('/9j/')) mime = 'image/jpeg';
+    else if (cleaned.startsWith('iVBOR')) mime = 'image/png';
+    else if (cleaned.startsWith('R0lGOD')) mime = 'image/gif';
+    else if (cleaned.startsWith('UklGR')) mime = 'image/webp';
+    if (mime) {
+      const url = `data:${mime};base64,${cleaned}`;
+      return isSafeImageUrl(url) ? url : undefined;
+    }
+  }
+  return isSafeImageUrl(trimmed) ? trimmed : undefined;
+}
+
+function parseGameMasterNameLine(
+  line: string,
+  fallbackLevel: number
+): { species: string; className: string; level: number } {
+  const trimmed = line.trim();
+  if (!trimmed) return { species: 'Human', className: 'Fighter', level: fallbackLevel };
+
+  // Match trailing "<Class> <Level>" e.g. "Gnome, Rock Sorcerer 2"
+  for (const cls of CORE_CLASS_NAMES) {
+    const re = new RegExp(`^(.*?)\\s*\\b${cls}\\b(?:\\s+(\\d+))?\\s*$`, 'i');
+    const match = trimmed.match(re);
+    if (match) {
+      const rawSpecies = match[1].replace(/,\s*$/, '').trim();
+      const speciesParts = rawSpecies.split(',').map((s) => s.trim()).filter(Boolean);
+      const species =
+        speciesParts.length === 2 ? `${speciesParts[1]} ${speciesParts[0]}` : rawSpecies || 'Human';
+      const lvl = match[2] ? clampLevel(parseIntSafe(match[2], fallbackLevel)) : fallbackLevel;
+      return { species, className: cls, level: lvl };
+    }
+  }
+
+  return { species: trimmed, className: 'Fighter', level: fallbackLevel };
+}
+
+function parseGameMasterCharacters(
+  doc: Document,
+  deps: Required<ImportDependencies>
+): ImportPreview {
+  const directPcEls = Array.from(doc.querySelectorAll('characters > pc'));
+  const pcEls = directPcEls.length > 0 ? directPcEls : Array.from(doc.querySelectorAll('pc'));
+  const characters: Character[] = [];
+  const warnings: string[] = [];
+
+  for (const el of pcEls) {
+    const label = getChildText(el, 'label');
+    const metaLine = getChildText(el, 'name');
+    const rawLevel = clampLevel(parseIntSafe(getChildText(el, 'level'), 1));
+    const parsedMeta = parseGameMasterNameLine(metaLine, rawLevel);
+    const name = label || metaLine || 'Imported GM5 Hero';
+    const level = rawLevel || parsedMeta.level;
+
+    // Abilities
+    const abilities = {
+      str: parseIntSafe(getChildText(el, 'str'), 10),
+      dex: parseIntSafe(getChildText(el, 'dex'), 10),
+      con: parseIntSafe(getChildText(el, 'con'), 10),
+      int: parseIntSafe(getChildText(el, 'int'), 10),
+      wis: parseIntSafe(getChildText(el, 'wis'), 10),
+      cha: parseIntSafe(getChildText(el, 'cha'), 10),
+    };
+
+    // HP: "4/18 (2d6)" or "18"
+    const hpRaw = getChildText(el, 'hp');
+    let hpCurrent = 10;
+    let hpMax = 10;
+    const rule = lookupClassRule(parsedMeta.className);
+    let hitDie = rule?.hitDie ?? 8;
+    let hdMax = level;
+    const hpFrac = hpRaw.match(/(\d+)\s*\/\s*(\d+)/);
+    if (hpFrac) {
+      hpCurrent = parseIntSafe(hpFrac[1], 10);
+      hpMax = Math.max(1, parseIntSafe(hpFrac[2], 10));
+    } else if (hpRaw) {
+      const single = Math.max(1, parseIntSafe(hpRaw, 10));
+      hpCurrent = single;
+      hpMax = single;
+    } else {
+      warnings.push(`${name}: Missing HP; defaulted to 10/10.`);
+    }
+    const hdMatch = hpRaw.match(/\((\d+)d(\d+)\)/i);
+    if (hdMatch) {
+      hdMax = Math.max(1, parseIntSafe(hdMatch[1], level));
+      hitDie = parseIntSafe(hdMatch[2], hitDie);
+    }
+    hpCurrent = Math.max(0, Math.min(hpMax, hpCurrent));
+
+    const acTotal = parseIntSafe(getChildText(el, 'ac'), 10);
+    const speed = parseIntSafe(getChildText(el, 'speed'), 30);
+    const dexMod = getAbilityMod(abilities.dex);
+    const initRaw = getChildText(el, 'init');
+    const initiativeBonus = initRaw ? parseIntSafe(initRaw, dexMod) - dexMod : 0;
+
+    // Saves: "Constitution +5"
+    const saves = { str: false, dex: false, con: false, int: false, wis: false, cha: false };
+    for (const saveLine of getAllChildText(el, 'save')) {
+      const token = saveLine.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+      const ab = ABILITY_NAME_MAP[token];
+      if (ab) saves[ab] = true;
+    }
+
+    // Languages (strip verbose trailing PHB source paragraphs if present)
+    const rawLang = getChildText(el, 'languages');
+    const langFirstLine = rawLang.split(/\r?\n/)[0]?.trim() ?? '';
+
+    const passiveRaw = getChildText(el, 'passive');
+    const senses = passiveRaw
+      ? `Passive Perception ${parseIntSafe(passiveRaw, 10)}`
+      : `Passive Perception ${10 + getAbilityMod(abilities.wis)}`;
+
+    const portraitUrl = decodeRawPortraitToDataUrl(getChildText(el, 'portrait'));
+
+    const classes: ClassEntry[] = [
+      createClassEntry(parsedMeta.className, level, '', {
+        id: deps.idGenerator.next('cls'),
+        hitDie,
+      }),
+    ];
+    const primaryAbility = getDefaultSpellcastingAbility(classes[0]) ?? 'int';
+
+    const baseChar = createEmptyCharacter(
+      {
+        id: deps.idGenerator.next('imp-gm5'),
+        name,
+        species: parsedMeta.species,
+        className: parsedMeta.className,
+        level,
+        portraitUrl,
+        hp: { current: hpCurrent, max: hpMax, temp: 0 },
+        hitDice: { die: hitDie, current: hdMax, max: hdMax },
+        ac: { base: acTotal, addDex: false, dexCap: 0, bonus: 0, shield: 0 },
+        baseSpeed: speed,
+        initiativeBonus,
+        abilities,
+        saves,
+        senses,
+        languages: langFirstLine || 'Common',
+      },
+      deps
+    );
+    baseChar.spellcasting.ability = primaryAbility;
+
+    const char = syncCharacterClasses(baseChar, classes, { autoApplySpellSlots: false });
+
+    // Skills: "Deception +5", "Sleight of Hand +5"
+    const pb = getProficiencyBonus(level);
+    for (const skLine of getAllChildText(el, 'skill')) {
+      const m = skLine.match(/^(.*?)\s+([+-]?\d+)\s*$/);
+      const skName = m ? m[1] : skLine;
+      const skKey = mapSkillKey(skName);
+      if (!skKey) continue;
+      const skMeta = SKILLS.find((s) => s.key === skKey)!;
+      const baseMod = getAbilityMod(abilities[skMeta.ability]);
+      const bonus = m ? parseIntSafe(m[2], baseMod + pb) : baseMod + pb;
+      char.skills[skKey] = bonus >= baseMod + pb * 2 ? 'expertise' : 'proficient';
+    }
+
+    // Actions: <name>, <text>, <attack>|+5|1d4+3</attack>
+    for (const aEl of Array.from(el.querySelectorAll(':scope > action'))) {
+      const aName = getChildText(aEl, 'name');
+      if (!aName) continue;
+      const aText = getChildText(aEl, 'text');
+      const atkRaw = getChildText(aEl, 'attack');
+      const parts = atkRaw.split('|');
+      const hitStr = parts[1]?.trim() ?? '';
+      const dmgRaw = (parts[2]?.trim() ?? '').replace(/\s+/g, '');
+      const hitBonus = hitStr ? parseIntSafe(hitStr, 0) : null;
+
+      const dmgMatch = dmgRaw.match(/^(\d+d\d+)([+-]\d+)?$/i);
+      const damageDice = dmgMatch ? dmgMatch[1] : dmgRaw || '1d4';
+      const damageBonus = dmgMatch && dmgMatch[2] ? parseIntSafe(dmgMatch[2], 0) : null;
+
+      const dmgTypeMatch = aText.match(
+        /(\b(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\b)\s+damage/i
+      );
+      const dmgTypeWord = dmgTypeMatch?.[1]
+        ? dmgTypeMatch[1].charAt(0).toUpperCase() + dmgTypeMatch[1].slice(1).toLowerCase()
+        : 'Slashing';
+
+      const rangeMatch = aText.match(/(?:reach|range)\s+[^,.]+/i);
+      const range = rangeMatch ? rangeMatch[0] : '5 ft.';
+
+      char.attacks.push({
+        id: deps.idGenerator.next('atk'),
+        name: aName,
+        ability: 'none',
+        proficient: false,
+        magicBonus: 0,
+        customToHit: hitBonus,
+        damageDice,
+        damageBonus,
+        damageType: dmgTypeWord,
+        range,
+        properties: '',
+        mastery: 'None',
+        notes: aText || undefined,
+      });
+    }
+
+    // Spell slots: "3,0,0,0,0,0,0,0,0"
+    const slotsRaw = getChildText(el, 'slots');
+    if (slotsRaw) {
+      const nums = slotsRaw.split(',').map((s) => Math.max(0, parseIntSafe(s, 0)));
+      nums.slice(0, 9).forEach((max, idx) => {
+        const lvl = idx + 1;
+        char.spellcasting.slots[lvl] = { current: max, max };
+      });
+    }
+
+    // Spells: "Burning Hands,Color Spray,..."
+    const spellsRaw = getChildText(el, 'spells');
+    if (spellsRaw) {
+      const names = spellsRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const spName of names) {
+        char.spellcasting.spells.push({
+          id: deps.idGenerator.next('sp'),
+          name: spName,
+          level: 1,
+          school: 'Evocation',
+          castingTime: '1 Action',
+          range: '60 ft.',
+          components: 'V, S',
+          duration: 'Instantaneous',
+          concentration: false,
+          ritual: false,
+          prepared: true,
+          sourceClass: parsedMeta.className,
+          description: 'Imported from Game Master 5e XML. Verify spell level, school, and text.',
+        });
+      }
+      if (names.length > 0) {
+        warnings.push(
+          `${name}: Game Master 5e XML only exports spell names (${names.length}); verify spell levels and descriptions in the Spells tab.`
+        );
+      }
+    }
+
+    warnings.push(
+      `${name}: Game Master 5e XML omits background, features, and inventory items—review those tabs after import.`
+    );
+
+    characters.push(char);
+  }
+
+  if (characters.length === 0) {
+    return {
+      format: 'unknown',
+      formatLabel: 'Empty Game Master 5e XML',
+      characters: [],
+      compendiumEntries: [],
+      warnings,
+      error: 'No <pc> character elements found inside <characters>.',
+    };
+  }
+
+  return {
+    format: 'game-master-character',
+    formatLabel: 'Game Master 5e XML (Characters)',
+    characters,
+    compendiumEntries: [],
+    warnings,
+  };
+}
+
 export function detectAndParseImport(
   rawText: string,
   dependencies?: ImportDependencies
@@ -973,13 +1269,16 @@ export function detectAndParseImport(
     }
     if (doc.querySelector('compendium')) return parseFightClubCompendium(doc, deps);
     if (doc.querySelector('character')) return parseFightClubCharacter(doc, deps);
+    if (doc.querySelector('characters > pc') || doc.querySelector('pc')) {
+      return parseGameMasterCharacters(doc, deps);
+    }
     return {
       format: 'unknown',
       formatLabel: 'Unrecognized XML',
       characters: [],
       compendiumEntries: [],
       warnings: [],
-      error: 'Expected Fight Club 5e XML with a <character> or <compendium> root element.',
+      error: 'Expected Fight Club 5e XML (<character> or <compendium>) or Game Master 5e XML (<characters><pc>).',
     };
   }
 

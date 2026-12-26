@@ -74,8 +74,13 @@ export function LibraryTab({
   const [inspectEntry, setInspectEntry] = useState<CompendiumEntry | null>(null);
 
   const [importText, setImportText] = useState('');
+  const [loadedFileInfo, setLoadedFileInfo] = useState<{ name: string; sizeBytes: number } | null>(
+    null
+  );
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const LARGE_TEXT_THRESHOLD = 16_000;
 
   const filteredComp = compendium.filter((e) => {
     if (compCategory !== 'All' && e.category !== compCategory) return false;
@@ -88,11 +93,19 @@ export function LibraryTab({
     );
   });
 
-  const handleAnalyze = (raw: string) => {
-    setImportText(raw);
+  const handleAnalyze = (raw: string, fileInfo?: { name: string; sizeBytes: number }) => {
     if (!raw.trim()) {
+      setImportText('');
+      setLoadedFileInfo(null);
       setPreview(null);
       return;
+    }
+    if (fileInfo || raw.length > LARGE_TEXT_THRESHOLD) {
+      setImportText('');
+      setLoadedFileInfo(fileInfo ?? { name: 'Pasted XML/JSON', sizeBytes: raw.length });
+    } else {
+      setLoadedFileInfo(null);
+      setImportText(raw);
     }
     setPreview(detectAndParseImport(raw));
   };
@@ -103,7 +116,7 @@ export function LibraryTab({
     const reader = new FileReader();
     reader.onload = () => {
       const content = String(reader.result ?? '');
-      handleAnalyze(content);
+      handleAnalyze(content, { name: file.name, sizeBytes: file.size });
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -113,6 +126,7 @@ export function LibraryTab({
     if (!preview || preview.error) return;
     onImportConfirm(preview);
     setImportText('');
+    setLoadedFileInfo(null);
     setPreview(null);
   };
 
@@ -430,11 +444,40 @@ export function LibraryTab({
             </button>
           </div>
 
+          {loadedFileInfo && (
+            <div className="codex-elevated px-3 py-2 text-xs flex items-center justify-between gap-2">
+              <span className="text-[var(--text)] truncate">
+                Loaded <strong>{loadedFileInfo.name}</strong>{' '}
+                <span className="font-mono text-[var(--muted)]">
+                  ({Math.max(1, Math.round(loadedFileInfo.sizeBytes / 1024))} KB)
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportText('');
+                  setLoadedFileInfo(null);
+                  setPreview(null);
+                }}
+                className="text-[var(--muted)] hover:text-[var(--text)] shrink-0"
+              >
+                Clear
+              </button>
+            </div>
+          )}
+
           <textarea
             rows={7}
             value={importText}
             onChange={(e) => handleAnalyze(e.target.value)}
-            placeholder="Paste Fight Club 5e XML (<character> or <compendium>) or Character Craft 5.5e JSON here..."
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData('text');
+              if (pasted.length > LARGE_TEXT_THRESHOLD) {
+                e.preventDefault();
+                handleAnalyze(pasted, { name: 'Pasted XML/JSON', sizeBytes: pasted.length });
+              }
+            }}
+            placeholder="Paste Fight Club 5e XML, Game Master 5e XML (<characters><pc>), or Character Craft 5.5e JSON here..."
             className="codex-input w-full px-3 py-2.5 font-mono text-xs leading-relaxed"
           />
 
@@ -445,11 +488,12 @@ export function LibraryTab({
                   <span className="text-xs text-[var(--muted)]">Detected format: </span>
                   <span className="font-medium text-[var(--text)]">{preview.formatLabel}</span>
                 </div>
-                {importText && (
+                {(importText || loadedFileInfo) && (
                   <button
                     type="button"
                     onClick={() => {
                       setImportText('');
+                      setLoadedFileInfo(null);
                       setPreview(null);
                     }}
                     className="text-xs text-[var(--muted)] hover:text-[var(--text)]"
@@ -463,20 +507,36 @@ export function LibraryTab({
                 <p className="text-xs text-[var(--crimson)]">{preview.error}</p>
               ) : (
                 <>
-                  <div className="text-xs text-[var(--muted)]">
+                  <div className="text-xs text-[var(--muted)] space-y-2">
                     {preview.characters.length > 0 && (
-                      <div>
-                        Ready to import{' '}
-                        <strong className="text-[var(--text)]">
-                          {preview.characters.length} character(s)
-                        </strong>
-                        :{' '}
-                        {preview.characters
-                          .map(
-                            (c) =>
-                              `${c.name} (Lvl ${c.level} ${formatClassesSummary(getCharacterClasses(c))})`
-                          )
-                          .join(', ')}
+                      <div className="space-y-1.5">
+                        <div>
+                          Ready to import{' '}
+                          <strong className="text-[var(--text)]">
+                            {preview.characters.length} character(s)
+                          </strong>
+                          :
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {preview.characters.map((c) => (
+                            <div
+                              key={c.id}
+                              className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)]/50 px-2.5 py-1.5"
+                            >
+                              <CharacterAvatar
+                                name={c.name}
+                                portraitUrl={c.portraitUrl}
+                                sizeClass="w-7 h-7 text-xs"
+                              />
+                              <span className="text-[var(--text)]">
+                                {c.name}{' '}
+                                <span className="text-[var(--muted)]">
+                                  (Lvl {c.level} {formatClassesSummary(getCharacterClasses(c))})
+                                </span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                     {preview.compendiumEntries.length > 0 && (

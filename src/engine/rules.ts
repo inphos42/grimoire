@@ -671,12 +671,16 @@ export function createEmptyCharacter(
   return base;
 }
 
-/** Allows only root-relative paths or http(s) URLs for character portraits. */
+const SAFE_RASTER_DATA_URL_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/;
+
+/** Allows root-relative paths, http(s) URLs, or strict raster base64 data URLs for character portraits. */
 export function isSafeImageUrl(url: string | undefined): boolean {
   if (!url) return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  if (SAFE_RASTER_DATA_URL_RE.test(trimmed)) return true;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';

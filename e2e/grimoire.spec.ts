@@ -104,7 +104,8 @@ test.describe('Grimoire E2E user journeys', () => {
     await page.getByRole('button', { name: 'Fight Club Hero XML' }).click();
 
     await expect(page.getByText('Fight Club 5e XML (Character)')).toBeVisible();
-    await expect(page.getByText(/Ready to import 1 character\(s\): Vespera Dawn/)).toBeVisible();
+    await expect(page.getByText('Ready to import 1 character(s):')).toBeVisible();
+    await expect(page.getByText(/Vespera Dawn\s*\(Lvl/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Confirm Import' }).click();
     await expect(page.getByRole('heading', { name: 'Vespera Dawn' })).toBeVisible();
@@ -303,5 +304,40 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect(page.getByRole('heading', { name: 'Bag of Holding' })).toHaveCount(0);
     await expect(page.getByText('Iron Statue')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Pouch' })).toBeVisible();
+  });
+
+  test('uploads and imports 127KB Game Master 5e XML (Lily Oda Timbers) with embedded portrait without freezing', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles('public/assets/aistudio/Lily_Oda_Timbers_GM-1_f816f14e.xml');
+
+    await expect(page.getByText('Game Master 5e XML (Characters)')).toBeVisible();
+    await expect(page.getByText(/Loaded.*Lily_Oda_Timbers_GM-1/)).toBeVisible();
+    await expect(page.getByText('Ready to import 1 character(s):')).toBeVisible();
+    await expect(page.getByText(/Lily Oda Timbers\s*\(Lvl 2/)).toBeVisible();
+
+    // Textarea must stay empty so huge base64 portrait does not lag the DOM
+    await expect(page.locator('textarea').first()).toHaveValue('');
+
+    // Preview portrait should decode from raw base64 into a valid JPEG data URL
+    const previewImg = page.locator('img[alt="Lily Oda Timbers"]');
+    await expect(previewImg).toBeVisible();
+    await expect
+      .poll(async () => previewImg.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+
+    await page.getByRole('button', { name: 'Confirm Import' }).click();
+    await expect(page.getByRole('heading', { name: 'Lily Oda Timbers' })).toBeVisible();
+    await expect(page.getByText(/Sorcerer 2/)).toBeVisible();
+    await expect(page.getByText('HP 4/18')).toBeVisible();
+    await expect(page.getByText('2/2 d6')).toBeVisible();
+    const sheetImg = page.locator('main img[alt="Lily Oda Timbers"]');
+    await expect(sheetImg).toBeVisible();
+    await expect
+      .poll(async () => sheetImg.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
   });
 });

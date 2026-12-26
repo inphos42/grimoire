@@ -235,4 +235,75 @@ describe('import/export service (London-style collaborator tests)', () => {
     assert.equal(classes[1].level, 1);
     assert.equal(preview.characters[0].level, 5);
   });
+
+  it('imports Game Master 5e <characters><pc> XML including base64 JPEG portrait, actions, saves, skills, and spells', () => {
+    const fakeJpeg = '/9j/' + 'A'.repeat(48);
+    const { xmlParser } = createStubXmlParser({
+      tag: 'characters',
+      children: [
+        {
+          tag: 'pc',
+          children: [
+            { tag: 'label', text: 'Lily Oda Timbers' },
+            { tag: 'name', text: 'Gnome, Rock Sorcerer 2' },
+            { tag: 'level', text: '2' },
+            { tag: 'ac', text: '13' },
+            { tag: 'hp', text: '4/18 (2d6)' },
+            { tag: 'speed', text: '25 ft.' },
+            { tag: 'init', text: '3' },
+            { tag: 'str', text: '12' },
+            { tag: 'dex', text: '16' },
+            { tag: 'con', text: '17' },
+            { tag: 'int', text: '11' },
+            { tag: 'wis', text: '9' },
+            { tag: 'cha', text: '17' },
+            { tag: 'save', text: 'Constitution +5' },
+            { tag: 'save', text: 'Charisma +5' },
+            { tag: 'skill', text: 'Deception +5' },
+            { tag: 'skill', text: 'Sleight of Hand +5' },
+            { tag: 'passive', text: '9' },
+            { tag: 'languages', text: 'You can speak, read, and write Common and Gnomish.\n\nSource: PHB' },
+            {
+              tag: 'action',
+              children: [
+                { tag: 'name', text: 'Dagger' },
+                { tag: 'text', text: 'Melee or Ranged Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 1d4 + 3 piercing damage.' },
+                { tag: 'attack', text: '|+5|1d4+3' },
+              ],
+            },
+            { tag: 'slots', text: '3,0,0,0,0,0,0,0,0' },
+            { tag: 'spells', text: 'Burning Hands,Color Spray' },
+            { tag: 'portrait', text: fakeJpeg },
+          ],
+        },
+      ],
+    });
+
+    const preview = detectAndParseImport('<characters version="5"><pc></pc></characters>', { xmlParser });
+    assert.equal(preview.format, 'game-master-character');
+    assert.equal(preview.error, undefined);
+    assert.equal(preview.characters.length, 1);
+
+    const lily = preview.characters[0];
+    assert.equal(lily.name, 'Lily Oda Timbers');
+    assert.equal(lily.species, 'Rock Gnome');
+    assert.equal(lily.className, 'Sorcerer');
+    assert.equal(lily.level, 2);
+    assert.deepEqual(lily.hp, { current: 4, max: 18, temp: 0 });
+    assert.deepEqual(lily.hitDice, { die: 6, current: 2, max: 2 });
+    assert.equal(lily.ac.base, 13);
+    assert.equal(lily.baseSpeed, 25);
+    assert.equal(lily.saves.con, true);
+    assert.equal(lily.saves.cha, true);
+    assert.equal(lily.skills.deception, 'proficient');
+    assert.equal(lily.skills.sleightOfHand, 'proficient');
+    assert.equal(lily.attacks[0].name, 'Dagger');
+    assert.equal(lily.attacks[0].customToHit, 5);
+    assert.equal(lily.attacks[0].damageDice, '1d4');
+    assert.equal(lily.attacks[0].damageBonus, 3);
+    assert.equal(lily.attacks[0].damageType, 'Piercing');
+    assert.equal(lily.spellcasting.slots[1].max, 3);
+    assert.equal(lily.spellcasting.spells.length, 2);
+    assert.equal(lily.portraitUrl, `data:image/jpeg;base64,${fakeJpeg}`);
+  });
 });
