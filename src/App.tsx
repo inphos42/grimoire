@@ -458,7 +458,31 @@ export default function App() {
         {activeTab === 'companions' && (
           <CompanionsTab
             character={activeCharacter}
+            compendium={compendium}
             onChange={updateActiveCharacter}
+            onSaveToCompendium={(entry) => {
+              setCompendium((prev) => {
+                const exists = prev.some(
+                  (e) =>
+                    e.id === entry.id ||
+                    (e.category === 'Monsters' &&
+                      e.source === entry.source &&
+                      e.name.toLowerCase() === entry.name.toLowerCase())
+                );
+                if (exists) {
+                  return prev.map((e) =>
+                    e.id === entry.id ||
+                    (e.category === 'Monsters' &&
+                      e.source === entry.source &&
+                      e.name.toLowerCase() === entry.name.toLowerCase())
+                      ? { ...entry, id: e.id }
+                      : e
+                  );
+                }
+                return [entry, ...prev];
+              });
+              notify(`Saved ${entry.name} to Library Compendium.`);
+            }}
             onRollCheck={handleRollCheck}
             onRollFormula={handleRollFormula}
             onNotify={notify}

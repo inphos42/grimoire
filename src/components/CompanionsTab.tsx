@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BookmarkPlus,
   Dices,
   Eye,
   EyeOff,
@@ -21,6 +22,7 @@ import type {
   CompanionActionKind,
   CompanionKind,
   CompanionScalingMode,
+  CompendiumEntry,
   Condition2024,
   SkillKey,
   SkillLevel,
@@ -34,8 +36,11 @@ import {
 import {
   applyCompanionDamage,
   applyCompanionHealing,
+  companionToCompendiumEntry,
   getCompanionSaveBonus,
   getCompanionSkillBonus,
+  isCompendiumCreatureEntry,
+  resolveCompanionDataFromEntry,
   resolveCompanionStats,
 } from '../engine/companions';
 import {
@@ -114,13 +119,17 @@ function cycleSkillLevel(cur: SkillLevel | undefined): SkillLevel {
 
 export function CompanionsTab({
   character,
+  compendium = [],
   onChange,
+  onSaveToCompendium,
   onRollCheck,
   onRollFormula,
   onNotify,
 }: {
   character: Character;
+  compendium?: CompendiumEntry[];
   onChange: (updated: Character) => void;
+  onSaveToCompendium?: (entry: CompendiumEntry) => void;
   onRollCheck: (label: string, modifier: number) => void;
   onRollFormula: (formula: string, label?: string) => void;
   onNotify: (msg: string) => void;
@@ -128,6 +137,7 @@ export function CompanionsTab({
   const companions = character.companions ?? [];
   const [filter, setFilter] = useState<'all' | 'active' | 'dismissed'>('all');
   const [presetOpen, setPresetOpen] = useState(false);
+  const [pickerSource, setPickerSource] = useState<'all' | 'presets' | 'compendium'>('all');
   const [presetSearch, setPresetSearch] = useState('');
   const [editing, setEditing] = useState<Companion | null>(null);
   const [hpInputs, setHpInputs] = useState<Record<string, string>>({});
@@ -141,6 +151,11 @@ export function CompanionsTab({
     return companions;
   }, [companions, filter]);
 
+  const compendiumCreatures = useMemo(
+    () => compendium.filter(isCompendiumCreatureEntry),
+    [compendium]
+  );
+
   const filteredPresets = useMemo(() => {
     const q = presetSearch.trim().toLowerCase();
     return q
@@ -152,6 +167,19 @@ export function CompanionsTab({
         )
       : COMPANION_PRESETS_2024;
   }, [presetSearch]);
+
+  const filteredCompendiumCreatures = useMemo(() => {
+    const q = presetSearch.trim().toLowerCase();
+    return q
+      ? compendiumCreatures.filter(
+          (e) =>
+            e.name.toLowerCase().includes(q) ||
+            e.subtitle.toLowerCase().includes(q) ||
+            e.source.toLowerCase().includes(q) ||
+            e.summary.toLowerCase().includes(q)
+        )
+      : compendiumCreatures;
+  }, [compendiumCreatures, presetSearch]);
 
   const updateCompanionList = (nextList: Companion[]) => {
     onChange({
@@ -178,6 +206,25 @@ export function CompanionsTab({
     setPresetOpen(false);
     setPresetSearch('');
     onNotify(`Added ${created.name} to Companions.`);
+  };
+
+  const handleAddCompendiumCreature = (entry: CompendiumEntry) => {
+    const data = resolveCompanionDataFromEntry(entry);
+    if (!data) return;
+    const created: Companion = {
+      ...data,
+      id: uid('cmp'),
+      actions: data.actions.map((a) => ({ ...a, id: uid('act') })),
+    };
+    updateCompanionList([...companions, created]);
+    setPresetOpen(false);
+    setPresetSearch('');
+    onNotify(`Added ${created.name} from Compendium.`);
+  };
+
+  const handleSaveToCompendium = (comp: Companion) => {
+    if (!onSaveToCompendium) return;
+    onSaveToCompendium(companionToCompendiumEntry(comp, uid('custom-mon')));
   };
 
   const handleDelete = (comp: Companion) => {
@@ -210,11 +257,15 @@ export function CompanionsTab({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setPresetOpen(true)}
+              onClick={() => {
+                setPickerSource('all');
+                setPresetSearch('');
+                setPresetOpen(true);
+              }}
               className="codex-btn-ghost px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Add Preset
+              Add Preset / Creature
             </button>
             <button
               type="button"
@@ -324,6 +375,17 @@ export function CompanionsTab({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {onSaveToCompendium && (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveToCompendium(comp)}
+                        aria-label={`Save ${comp.name} to Compendium`}
+                        title="Save to Compendium"
+                        className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--primary)] hover:bg-[var(--hover)]"
+                      >
+                        <BookmarkPlus className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => upsertCompanion({ ...comp, active: !comp.active })}
@@ -619,43 +681,130 @@ export function CompanionsTab({
         </div>
       )}
 
-      {/* Preset Picker Modal */}
+      {/* Preset & Compendium Creature Picker Modal */}
       <Modal
         open={presetOpen}
         onClose={() => setPresetOpen(false)}
-        title="Add Companion from Preset"
-        subtitle="Built-in 2024 familiars, auto-scaling Ranger companions, pets, mounts & sidekicks"
+        title="Add Companion or Creature"
+        subtitle="Built-in 2024 presets and all creatures from your Library Compendium"
         maxWidth="max-w-2xl"
       >
         <div className="space-y-4">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={presetSearch}
-              onChange={(e) => setPresetSearch(e.target.value)}
-              placeholder="Search owl, beast, warhorse, sidekick..."
-              className="codex-input w-full pl-9 pr-3 py-2 text-sm"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={presetSearch}
+                onChange={(e) => setPresetSearch(e.target.value)}
+                placeholder="Search owl, beast, owlbear, dragon, CR..."
+                className="codex-input w-full pl-9 pr-3 py-2 text-sm"
+              />
+            </div>
+            <div className="inline-flex rounded-lg p-0.5 bg-[var(--elevated)] border border-[var(--border)] shrink-0">
+              {(
+                [
+                  { id: 'all', label: `All (${filteredPresets.length + filteredCompendiumCreatures.length})` },
+                  { id: 'presets', label: `Presets (${filteredPresets.length})` },
+                  { id: 'compendium', label: `Compendium (${filteredCompendiumCreatures.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPickerSource(tab.id)}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                    pickerSource === tab.id
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                      : 'text-[var(--muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[55vh] overflow-y-auto pr-1">
-            {filteredPresets.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => handleAddPreset(preset)}
-                className="text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--elevated)]/40 hover:border-[var(--primary)] transition-colors space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-sm text-[var(--text)]">{preset.label}</span>
-                  <span className="font-mono text-[10px] text-[var(--muted)]">{preset.category}</span>
+
+          <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
+            {(pickerSource === 'all' || pickerSource === 'presets') && filteredPresets.length > 0 && (
+              <div className="space-y-2">
+                {pickerSource === 'all' && (
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                    Built-in Presets
+                  </h3>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {filteredPresets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleAddPreset(preset)}
+                      className="text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--elevated)]/40 hover:border-[var(--primary)] transition-colors space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-sm text-[var(--text)]">{preset.label}</span>
+                        <span className="font-mono text-[10px] text-[var(--muted)] shrink-0">
+                          {preset.category}
+                        </span>
+                      </div>
+                      <p className="font-mono text-[11px] text-[var(--muted)]">
+                        AC {preset.data.ac} · HP {preset.data.hp.max} · {preset.data.speed}
+                      </p>
+                      <p className="text-xs text-[var(--muted)] line-clamp-2">{preset.summary}</p>
+                    </button>
+                  ))}
                 </div>
-                <p className="font-mono text-[11px] text-[var(--muted)]">
-                  AC {preset.data.ac} · HP {preset.data.hp.max} · {preset.data.speed}
-                </p>
-                <p className="text-xs text-[var(--muted)]">{preset.summary}</p>
-              </button>
-            ))}
+              </div>
+            )}
+
+            {(pickerSource === 'all' || pickerSource === 'compendium') &&
+              filteredCompendiumCreatures.length > 0 && (
+                <div className="space-y-2">
+                  {pickerSource === 'all' && (
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                      Compendium Creatures
+                    </h3>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {filteredCompendiumCreatures.map((entry) => {
+                      const resolved = resolveCompanionDataFromEntry(entry);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => handleAddCompendiumCreature(entry)}
+                          className="text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--elevated)]/40 hover:border-[var(--primary)] transition-colors space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-sm text-[var(--text)] truncate">
+                              {entry.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-[var(--primary)] shrink-0">
+                              {entry.source}
+                            </span>
+                          </div>
+                          <p className="font-mono text-[11px] text-[var(--muted)]">
+                            {resolved
+                              ? `AC ${resolved.ac} · HP ${resolved.hp.max} · ${resolved.speed}`
+                              : entry.subtitle}
+                          </p>
+                          <p className="text-xs text-[var(--muted)] line-clamp-2">{entry.summary}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+            {(pickerSource === 'presets' && filteredPresets.length === 0) ||
+            (pickerSource === 'compendium' && filteredCompendiumCreatures.length === 0) ||
+            (pickerSource === 'all' &&
+              filteredPresets.length === 0 &&
+              filteredCompendiumCreatures.length === 0) ? (
+              <p className="text-xs text-[var(--muted)] text-center py-6">
+                No matching presets or compendium creatures.
+              </p>
+            ) : null}
           </div>
         </div>
       </Modal>

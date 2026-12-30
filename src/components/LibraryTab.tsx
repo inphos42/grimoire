@@ -28,6 +28,7 @@ import {
   SAMPLE_FC_COMPENDIUM_XML,
 } from '../engine/importExport';
 import { formatClassesSummary, getCharacterClasses } from '../engine/multiclass';
+import { isCompendiumCreatureEntry } from '../engine/companions';
 import { CharacterAvatar } from './GrimoireCrest';
 import { Modal } from './Modal';
 
@@ -321,7 +322,7 @@ export function LibraryTab({
                   entry.itemData ||
                   entry.featureData ||
                   entry.attackData ||
-                  entry.companionData
+                  isCompendiumCreatureEntry(entry)
               );
               return (
                 <div
@@ -598,7 +599,7 @@ export function LibraryTab({
                 inspectEntry.itemData ||
                 inspectEntry.featureData ||
                 inspectEntry.attackData ||
-                inspectEntry.companionData) && (
+                isCompendiumCreatureEntry(inspectEntry)) && (
                 <button
                   type="button"
                   onClick={() => {

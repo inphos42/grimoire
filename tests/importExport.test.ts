@@ -306,4 +306,118 @@ describe('import/export service (London-style collaborator tests)', () => {
     assert.equal(lily.spellcasting.spells.length, 2);
     assert.equal(lily.portraitUrl, `data:image/jpeg;base64,${fakeJpeg}`);
   });
+
+  it('parses full Fight Club XML <compendium><monster> stats into playable companionData', () => {
+    const { xmlParser } = createStubXmlParser({
+      tag: 'compendium',
+      children: [
+        {
+          tag: 'monster',
+          children: [
+            { tag: 'name', text: 'Cinder Stalker' },
+            { tag: 'size', text: 'M' },
+            { tag: 'type', text: 'Elemental' },
+            { tag: 'cr', text: '4' },
+            { tag: 'ac', text: '15 (natural armor)' },
+            { tag: 'hp', text: '68 (8d8+32)' },
+            { tag: 'speed', text: '40 ft' },
+            { tag: 'str', text: '16' },
+            { tag: 'dex', text: '17' },
+            { tag: 'con', text: '18' },
+            { tag: 'int', text: '6' },
+            { tag: 'wis', text: '13' },
+            { tag: 'cha', text: '8' },
+            { tag: 'save', text: 'Dex +5' },
+            { tag: 'skill', text: 'Perception +3, Stealth +5' },
+            { tag: 'senses', text: 'Darkvision 60 ft' },
+            { tag: 'passive', text: '13' },
+            { tag: 'languages', text: 'Ignan' },
+            {
+              tag: 'trait',
+              children: [
+                { tag: 'name', text: 'Heated Body' },
+                { tag: 'text', text: 'Touches deal 1d6 fire damage.' },
+              ],
+            },
+            {
+              tag: 'action',
+              children: [
+                { tag: 'name', text: 'Ember Claw' },
+                { tag: 'text', text: 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 2d6 + 3 fire damage.' },
+                { tag: 'attack', text: 'Ember Claw|+5|2d6+3' },
+              ],
+            },
+            {
+              tag: 'reaction',
+              children: [
+                { tag: 'name', text: 'Flare' },
+                { tag: 'text', text: 'Emits a bright flash.' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const preview = detectAndParseImport('<compendium><monster></monster></compendium>', { xmlParser });
+    assert.equal(preview.format, 'fight-club-compendium');
+    assert.equal(preview.compendiumEntries.length, 1);
+    const mon = preview.compendiumEntries[0];
+    assert.equal(mon.category, 'Monsters');
+    assert.ok(mon.companionData);
+    assert.equal(mon.companionData.size, 'Medium');
+    assert.equal(mon.companionData.ac, 15);
+    assert.equal(mon.companionData.hp.max, 68);
+    assert.equal(mon.companionData.initiativeBonus, 3);
+    assert.equal(mon.companionData.saves.dex, true);
+    assert.equal(mon.companionData.skills.stealth, 'proficient');
+    assert.ok(mon.companionData.traits.includes('Heated Body'));
+    assert.equal(mon.companionData.actions.length, 2);
+    assert.equal(mon.companionData.actions[0].name, 'Ember Claw');
+    assert.equal(mon.companionData.actions[0].toHit, 5);
+    assert.equal(mon.companionData.actions[0].damageDice, '2d6');
+    assert.equal(mon.companionData.actions[0].damageBonus, 3);
+    assert.equal(mon.companionData.actions[0].damageType, 'Fire');
+    assert.equal(mon.companionData.actions[1].kind, 'Reaction');
+  });
+
+  it('preserves companionData when importing Character Craft JSON compendium entries', () => {
+    const payload = JSON.stringify({
+      entries: [
+        {
+          name: 'Clockwork Beetle',
+          category: 'Monsters',
+          subtitle: 'Tiny Construct · CR 0 · AC 13 · HP 4',
+          summary: 'Mechanical scout.',
+          companionData: {
+            name: 'Clockwork Beetle',
+            kind: 'Familiar',
+            creatureType: 'Tiny Construct',
+            size: 'Tiny',
+            ac: 13,
+            hp: { current: 4, max: 4, temp: 0 },
+            speed: '30 ft, Climb 30 ft',
+            initiativeBonus: 2,
+            proficiencyBonus: 2,
+            abilities: { str: 4, dex: 14, con: 10, int: 3, wis: 10, cha: 1 },
+            saves: { str: false, dex: false, con: false, int: false, wis: false, cha: false },
+            skills: { stealth: 'proficient' },
+            senses: 'Darkvision 60 ft',
+            languages: '—',
+            conditions: [],
+            actions: [],
+            traits: 'Constructed Resilience.',
+            notes: '',
+            active: true,
+            autoHealOnLongRest: false,
+            scalingMode: 'none',
+          },
+        },
+      ],
+    });
+    const preview = detectAndParseImport(payload);
+    assert.equal(preview.format, 'character-craft-compendium');
+    assert.equal(preview.compendiumEntries[0].companionData?.ac, 13);
+    assert.equal(preview.compendiumEntries[0].companionData?.kind, 'Familiar');
+  });
 });

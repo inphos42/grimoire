@@ -10,6 +10,7 @@ import {
   type Clock,
   type IdGenerator,
 } from './ports';
+import { resolveCompanionDataFromEntry } from './companions';
 
 export interface ServiceDeps {
   clock?: Clock;
@@ -51,12 +52,12 @@ export function attachCompendiumEntry(
     next.features = [...next.features, { ...entry.featureData, id: idGenerator.next('feat') }];
     attachedTo.push('Features');
   }
-  if (entry.companionData) {
-    const cloned = structuredClone(entry.companionData);
+  const companionData = resolveCompanionDataFromEntry(entry);
+  if (companionData) {
     const companion = {
-      ...cloned,
+      ...companionData,
       id: idGenerator.next('cmp'),
-      actions: cloned.actions.map((a) => ({ ...a, id: idGenerator.next('act') })),
+      actions: companionData.actions.map((a) => ({ ...a, id: idGenerator.next('act') })),
     };
     next.companions = [...(next.companions ?? []), companion];
     attachedTo.push('Companions');

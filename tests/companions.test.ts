@@ -9,8 +9,13 @@ import {
   applyCompanionDamage,
   applyCompanionHealing,
   applyCompanionsLongRest,
+  companionToCompendiumEntry,
+  crToProficiencyBonus,
   getCompanionSaveBonus,
   getCompanionSkillBonus,
+  isCompendiumCreatureEntry,
+  parseMonsterSize,
+  resolveCompanionDataFromEntry,
   resolveCompanionStats,
 } from '../src/engine/companions';
 import { attachCompendiumEntry } from '../src/engine/characterService';
@@ -122,5 +127,51 @@ describe('Companions, Pets & Sidekicks Engine', () => {
     });
     assert.equal(parsed.characters[0].companions?.length, 1);
     assert.equal(parsed.characters[0].companions![0].name, 'Owlbear');
+  });
+
+  it('derives playable companion stats from legacy Monsters entries lacking companionData', () => {
+    const legacyMonster = {
+      id: 'legacy-mon-1',
+      name: 'Dire Badger',
+      category: 'Monsters' as const,
+      subtitle: 'Medium Beast · CR 1 · AC 12 · HP 22',
+      summary: 'Burrowing subterranean badger.',
+      source: 'Fight Club XML',
+      stats: { 'AC / HP': '12 / 22 (3d8+9)', Speed: '30 ft, Burrow 15 ft', CR: '5' },
+    };
+
+    assert.equal(crToProficiencyBonus('1/4'), 2);
+    assert.equal(crToProficiencyBonus('5'), 3);
+    assert.equal(crToProficiencyBonus('17'), 6);
+    assert.equal(parseMonsterSize('L'), 'Large');
+    assert.equal(parseMonsterSize(undefined, 'Tiny Fey'), 'Tiny');
+    assert.equal(isCompendiumCreatureEntry(legacyMonster), true);
+
+    const resolved = resolveCompanionDataFromEntry(legacyMonster)!;
+    assert.equal(resolved.name, 'Dire Badger');
+    assert.equal(resolved.ac, 12);
+    assert.equal(resolved.hp.max, 22);
+    assert.equal(resolved.speed, '30 ft, Burrow 15 ft');
+    assert.equal(resolved.proficiencyBonus, 3);
+
+    const { character: updated, attachedTo } = attachCompendiumEntry(aCharacter().build(), legacyMonster);
+    assert.deepEqual(attachedTo, ['Companions']);
+    assert.equal(updated.companions?.[0].name, 'Dire Badger');
+  });
+
+  it('converts a custom companion back into a reusable Monsters compendium entry', () => {
+    const wolf = {
+      ...createCompanionFromPreset(COMPANION_PRESETS_2024.find((p) => p.id === 'preset-mastiff')!),
+      name: 'Ember Hound',
+      hp: { current: 2, max: 18, temp: 4 },
+      conditions: ['Prone' as const],
+    };
+    const entry = companionToCompendiumEntry(wolf, 'custom-mon-1');
+    assert.equal(entry.category, 'Monsters');
+    assert.equal(entry.name, 'Ember Hound');
+    assert.equal(entry.companionData?.hp.current, 18);
+    assert.equal(entry.companionData?.hp.max, 18);
+    assert.equal(entry.companionData?.hp.temp, 0);
+    assert.deepEqual(entry.companionData?.conditions, []);
   });
 });

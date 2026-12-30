@@ -234,8 +234,8 @@ test.describe('Grimoire E2E user journeys', () => {
     await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
     await expect(page.getByRole('heading', { name: 'Companions', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Add Preset' }).click();
-    const modal = page.getByRole('dialog', { name: 'Add Companion from Preset' });
+    await page.getByRole('button', { name: 'Add Preset / Creature' }).click();
+    const modal = page.getByRole('dialog', { name: 'Add Companion or Creature' });
     await modal.getByRole('button', { name: /^Mastiff/ }).click();
 
     await expect(page.getByRole('heading', { name: 'Mastiff' })).toBeVisible();
@@ -339,5 +339,38 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect
       .poll(async () => sheetImg.evaluate((el) => (el as HTMLImageElement).naturalWidth))
       .toBeGreaterThan(0);
+  });
+
+  test('imports Compendium XML monster, adds it directly from Companions picker, and saves custom companion to Compendium', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'Compendium XML' }).click();
+    await expect(page.getByText('Fight Club 5e XML (Compendium)')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Import' }).click();
+
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
+    await page.getByRole('button', { name: 'Add Preset / Creature' }).click();
+    const modal = page.getByRole('dialog', { name: 'Add Companion or Creature' });
+    await modal.getByRole('button', { name: /^Compendium \(/ }).click();
+    await modal.getByRole('button', { name: /^Cinder Stalker/ }).click();
+
+    await expect(page.getByRole('heading', { name: 'Cinder Stalker' })).toBeVisible();
+    await expect(page.getByText('68 / 68')).toBeVisible();
+    await expect(page.getByText('Ember Claw')).toBeVisible();
+    await page.getByRole('button', { name: 'Roll Cinder Stalker Ember Claw hit' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Cinder Stalker Ember Claw Hit' })).toBeVisible();
+
+    // Save custom companion back to Library Compendium
+    await page.getByRole('button', { name: 'Add Preset / Creature' }).click();
+    const modal2 = page.getByRole('dialog', { name: 'Add Companion or Creature' });
+    await modal2.getByRole('button', { name: /^Presets \(/ }).click();
+    await modal2.getByRole('button', { name: /^Owl\s/ }).click();
+    await expect(page.getByRole('heading', { name: 'Owl', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Save Owl to Compendium' }).click();
+
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByPlaceholder('Search compendium...').fill('Owl');
+    await expect(page.getByText('Custom Companion').first()).toBeVisible();
   });
 });

@@ -4,6 +4,9 @@ import type {
   ClassEntry,
   CompendiumCategory,
   CompendiumEntry,
+  Companion,
+  CompanionAction,
+  CompanionActionKind,
   Condition2024,
   ContainerWeightRule,
   HitDicePool,
@@ -47,6 +50,7 @@ import {
   syncCharacterClasses,
 } from './multiclass';
 import { sanitizeContainers } from './containers';
+import { crToProficiencyBonus, parseMonsterSize } from './companions';
 
 export interface ImportDependencies {
   xmlParser?: XmlParser;
@@ -442,17 +446,32 @@ function parseFightClubCompendium(
     const name = getChildText(mon, 'name');
     if (!name) continue;
     const cr = getChildText(mon, 'cr') || '?';
-    const ac = getChildText(mon, 'ac') || '?';
-    const hp = getChildText(mon, 'hp') || '?';
+    const acRaw = getChildText(mon, 'ac') || '?';
+    const hpRaw = getChildText(mon, 'hp') || '?';
+    const rawSize = getChildText(mon, 'size');
     const type = getChildText(mon, 'type') || 'Creature';
+    const speed = getChildText(mon, 'speed') || '30 ft';
+    const companionData = parseFightClubMonsterCompanion(mon, name, type, rawSize, acRaw, hpRaw, speed, cr, deps);
+    const descriptionText = getAllChildText(mon, 'description').join(' ').trim();
+    const summary =
+      descriptionText.slice(0, 220) ||
+      companionData.traits.slice(0, 220) ||
+      `CR ${cr} monster imported from XML.`;
+    const stats: Record<string, string> = {
+      'AC / HP': `${acRaw} / ${hpRaw}`,
+      Speed: speed,
+      CR: cr,
+      'STR / DEX / CON': `${companionData.abilities.str} / ${companionData.abilities.dex} / ${companionData.abilities.con}`,
+    };
     entries.push({
       id: deps.idGenerator.next('fc-mon'),
       name,
       category: 'Monsters',
-      subtitle: `${type} · CR ${cr} · AC ${ac} · HP ${hp}`,
-      summary: getAllChildText(mon, 'description').join(' ').slice(0, 220) || `CR ${cr} monster imported from XML.`,
+      subtitle: `${companionData.size} ${type} · CR ${cr} · AC ${companionData.ac} · HP ${companionData.hp.max}`,
+      summary,
       source: 'Fight Club XML',
-      stats: { 'AC / HP': `${ac} / ${hp}`, Speed: getChildText(mon, 'speed') || '30 ft', CR: cr },
+      stats,
+      companionData,
     });
   }
 
@@ -924,6 +943,10 @@ function parseCharacterCraftCompendium(
       itemData: item.itemData as CompendiumEntry['itemData'],
       featureData: item.featureData as CompendiumEntry['featureData'],
       attackData: item.attackData as CompendiumEntry['attackData'],
+      companionData:
+        item.companionData && typeof item.companionData === 'object'
+          ? (item.companionData as CompendiumEntry['companionData'])
+          : undefined,
       stats: item.stats as Record<string, string> | undefined,
     });
   }
@@ -955,6 +978,173 @@ const ABILITY_NAME_MAP: Record<string, AbilityKey> = {
   charisma: 'cha',
   cha: 'cha',
 };
+
+function parseMonsterActionNode(
+  node: Element,
+  kind: CompanionActionKind,
+  deps: Required<Pick<ImportDependencies, 'idGenerator'>>
+): CompanionAction | null {
+  const name = getChildText(node, 'name');
+  if (!name) return null;
+  const text = getAllChildText(node, 'text').join(' ').trim();
+  const atkRaw = getChildText(node, 'attack');
+  let toHit: number | null = null;
+  let damageDice: string | undefined;
+  let damageBonus: number | null = null;
+
+  if (atkRaw) {
+    const parts = atkRaw.split('|');
+    const hitStr = parts[1]?.trim() ?? '';
+    const dmgRaw = (parts[2]?.trim() ?? '').replace(/\s+/g, '');
+    if (hitStr) toHit = parseIntSafe(hitStr, 0);
+    const dmgMatch = dmgRaw.match(/^(\d+d\d+)([+-]\d+)?$/i);
+    if (dmgMatch) {
+      damageDice = dmgMatch[1];
+      damageBonus = dmgMatch[2] ? parseIntSafe(dmgMatch[2], 0) : null;
+    } else if (dmgRaw) {
+      damageDice = dmgRaw;
+    }
+  }
+
+  if (toHit === null) {
+    const hitMatch = text.match(/([+-]?\d+)\s+to\s+hit/i);
+    if (hitMatch) toHit = parseIntSafe(hitMatch[1], 0);
+  }
+  if (!damageDice) {
+    const dmgTextMatch = text.match(/\(([^)]*\d+d\d+[^)]*)\)/i) || text.match(/Hit:\s*(?:\d+\s*)?(\d+d\d+(?:\s*[+-]\s*\d+)?)/i);
+    const candidate = (dmgTextMatch?.[1] ?? '').replace(/\s+/g, '');
+    const m = candidate.match(/(\d+d\d+)([+-]\d+)?/i);
+    if (m) {
+      damageDice = m[1];
+      damageBonus = m[2] ? parseIntSafe(m[2], 0) : null;
+    }
+  }
+
+  const dmgTypeMatch = text.match(
+    /(\b(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\b)\s+damage/i
+  );
+  const damageType = dmgTypeMatch?.[1]
+    ? dmgTypeMatch[1].charAt(0).toUpperCase() + dmgTypeMatch[1].slice(1).toLowerCase()
+    : undefined;
+  const rangeMatch = text.match(/(?:reach|range)\s+[^,.]+/i);
+
+  return {
+    id: deps.idGenerator.next('act'),
+    name,
+    kind: toHit !== null ? 'Attack' : kind,
+    toHit,
+    damageDice,
+    damageBonus,
+    damageType,
+    range: rangeMatch?.[0],
+    description: text,
+  };
+}
+
+function parseFightClubMonsterCompanion(
+  mon: Element,
+  name: string,
+  type: string,
+  rawSize: string,
+  acRaw: string,
+  hpRaw: string,
+  speed: string,
+  cr: string,
+  deps: Required<Pick<ImportDependencies, 'idGenerator'>>
+): Omit<Companion, 'id'> {
+  const size = parseMonsterSize(rawSize, type);
+  const ac = parseIntSafe(acRaw, 10);
+  const maxHp = Math.max(1, parseIntSafe(hpRaw, 10));
+  const pb = crToProficiencyBonus(cr);
+
+  const abilities = {
+    str: clamp(parseIntSafe(getChildText(mon, 'str'), 10), 1, 30),
+    dex: clamp(parseIntSafe(getChildText(mon, 'dex'), 10), 1, 30),
+    con: clamp(parseIntSafe(getChildText(mon, 'con'), 10), 1, 30),
+    int: clamp(parseIntSafe(getChildText(mon, 'int'), 10), 1, 30),
+    wis: clamp(parseIntSafe(getChildText(mon, 'wis'), 10), 1, 30),
+    cha: clamp(parseIntSafe(getChildText(mon, 'cha'), 10), 1, 30),
+  };
+
+  const saves = { str: false, dex: false, con: false, int: false, wis: false, cha: false };
+  const saveRaw = getAllChildText(mon, 'save').join(', ');
+  for (const part of saveRaw.split(',')) {
+    const token = part.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+    const ab = ABILITY_NAME_MAP[token];
+    if (ab) saves[ab] = true;
+  }
+
+  const skills: Companion['skills'] = {};
+  const skillRaw = getAllChildText(mon, 'skill').join(', ');
+  for (const part of skillRaw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(/^(.*?)\s+([+-]?\d+)\s*$/);
+    const skKey = mapSkillKey(m ? m[1] : trimmed);
+    if (!skKey) continue;
+    const skMeta = SKILLS.find((s) => s.key === skKey)!;
+    const baseMod = getAbilityMod(abilities[skMeta.ability]);
+    const bonus = m ? parseIntSafe(m[2], baseMod + pb) : baseMod + pb;
+    skills[skKey] = bonus >= baseMod + pb * 2 ? 'expertise' : 'proficient';
+  }
+
+  const sensesRaw = getChildText(mon, 'senses');
+  const passiveRaw = getChildText(mon, 'passive');
+  const passiveLabel = passiveRaw
+    ? `Passive Perception ${parseIntSafe(passiveRaw, 10 + getAbilityMod(abilities.wis))}`
+    : `Passive Perception ${10 + getAbilityMod(abilities.wis)}`;
+  const senses = sensesRaw ? `${sensesRaw}, ${passiveLabel}` : passiveLabel;
+  const languages = getChildText(mon, 'languages') || '—';
+
+  const traits = Array.from(mon.querySelectorAll('trait'))
+    .map((t) => {
+      const tName = getChildText(t, 'name');
+      const tText = getAllChildText(t, 'text').join(' ').trim();
+      return tName ? `${tName}: ${tText}` : tText;
+    })
+    .filter(Boolean)
+    .join(' ');
+
+  const actions: CompanionAction[] = [];
+  for (const node of Array.from(mon.querySelectorAll('action'))) {
+    const parsed = parseMonsterActionNode(node, 'Action', deps);
+    if (parsed) actions.push(parsed);
+  }
+  for (const node of Array.from(mon.querySelectorAll('bonus'))) {
+    const parsed = parseMonsterActionNode(node, 'Bonus', deps);
+    if (parsed) actions.push(parsed);
+  }
+  for (const node of Array.from(mon.querySelectorAll('reaction'))) {
+    const parsed = parseMonsterActionNode(node, 'Reaction', deps);
+    if (parsed) actions.push(parsed);
+  }
+
+  const notes = getAllChildText(mon, 'description').join(' ').trim();
+
+  return {
+    name,
+    kind: 'Companion',
+    creatureType: type,
+    size,
+    ac,
+    hp: { current: maxHp, max: maxHp, temp: 0 },
+    speed,
+    initiativeBonus: getAbilityMod(abilities.dex),
+    proficiencyBonus: pb,
+    abilities,
+    saves,
+    skills,
+    senses,
+    languages,
+    conditions: [],
+    actions,
+    traits,
+    notes: notes || 'Imported from Fight Club 5e XML compendium.',
+    active: true,
+    autoHealOnLongRest: true,
+    scalingMode: 'none',
+  };
+}
 
 function decodeRawPortraitToDataUrl(raw: string): string | undefined {
   const trimmed = raw.trim();
@@ -1521,11 +1711,32 @@ export const SAMPLE_FC_COMPENDIUM_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </item>
   <monster>
     <name>Cinder Stalker</name>
+    <size>M</size>
     <type>Elemental</type>
     <cr>4</cr>
-    <ac>15</ac>
-    <hp>68</hp>
+    <ac>15 (natural armor)</ac>
+    <hp>68 (8d8+32)</hp>
     <speed>40 ft</speed>
+    <str>16</str>
+    <dex>17</dex>
+    <con>18</con>
+    <int>6</int>
+    <wis>13</wis>
+    <cha>8</cha>
+    <save>Dex +5</save>
+    <skill>Perception +3, Stealth +5</skill>
+    <senses>Darkvision 60 ft</senses>
+    <passive>13</passive>
+    <languages>Ignan</languages>
+    <trait>
+      <name>Heated Body</name>
+      <text>A creature that touches the stalker takes 1d6 fire damage.</text>
+    </trait>
+    <action>
+      <name>Ember Claw</name>
+      <text>Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 2d6 + 3 fire damage.</text>
+      <attack>Ember Claw|+5|2d6+3</attack>
+    </action>
     <description>A feline predator forged of banked coals and ash.</description>
   </monster>
 </compendium>`;

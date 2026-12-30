@@ -3,6 +3,7 @@ import type {
   Character,
   Companion,
   CompanionAction,
+  CompendiumEntry,
   SkillKey,
 } from '../types/dnd';
 import { getCharacterClasses } from './multiclass';
@@ -158,4 +159,154 @@ export function applyCompanionsLongRest(owner: Character): {
     };
   });
   return { companions, healedCount };
+}
+
+export function crToProficiencyBonus(rawCr: string | undefined): number {
+  const clean = (rawCr ?? '').trim().split(/\s+/)[0] ?? '';
+  if (!clean) return 2;
+  let value: number;
+  if (clean.includes('/')) {
+    const [num, den] = clean.split('/').map(Number);
+    value = den ? num / den : 0;
+  } else {
+    value = Number(clean);
+  }
+  if (!Number.isFinite(value) || value < 5) return 2;
+  if (value >= 29) return 9;
+  return Math.floor((value - 1) / 4) + 2;
+}
+
+export function parseMonsterSize(
+  rawSize: string | undefined,
+  typeLine?: string
+): Companion['size'] {
+  const combined = `${rawSize ?? ''} ${typeLine ?? ''}`.trim().toLowerCase();
+  if (combined.startsWith('t ') || /\btiny\b/.test(combined) || rawSize?.trim().toUpperCase() === 'T') {
+    return 'Tiny';
+  }
+  if (combined.startsWith('s ') || /\bsmall\b/.test(combined) || rawSize?.trim().toUpperCase() === 'S') {
+    return 'Small';
+  }
+  if (combined.startsWith('l ') || /\blarge\b/.test(combined) || rawSize?.trim().toUpperCase() === 'L') {
+    return 'Large';
+  }
+  if (
+    combined.startsWith('h ') ||
+    combined.startsWith('g ') ||
+    /\b(huge|gargantuan)\b/.test(combined) ||
+    rawSize?.trim().toUpperCase() === 'H' ||
+    rawSize?.trim().toUpperCase() === 'G'
+  ) {
+    return 'Huge';
+  }
+  return 'Medium';
+}
+
+export function isCompendiumCreatureEntry(entry: CompendiumEntry): boolean {
+  return Boolean(entry.companionData || entry.category === 'Monsters');
+}
+
+function parseFirstInt(raw: string | undefined, fallback: number): number {
+  const match = (raw ?? '').match(/-?\d+/);
+  if (!match) return fallback;
+  const n = parseInt(match[0], 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Returns a cloned Companion payload from any compendium creature entry.
+ * If an older imported Monsters entry lacks structured companionData, derives
+ * a playable baseline stat block from its subtitle, stats, and summary.
+ */
+export function resolveCompanionDataFromEntry(
+  entry: CompendiumEntry
+): Omit<Companion, 'id'> | null {
+  if (entry.companionData) {
+    return structuredClone(entry.companionData);
+  }
+  if (entry.category !== 'Monsters') {
+    return null;
+  }
+
+  const acHpRaw = entry.stats?.['AC / HP'] ?? '';
+  const acHpParts = acHpRaw.split('/');
+  const acFromSubtitle = entry.subtitle.match(/AC\s+(\d+)/i)?.[1];
+  const hpFromSubtitle = entry.subtitle.match(/HP\s+(\d+)/i)?.[1];
+  const crRaw = entry.stats?.['CR'] ?? entry.subtitle.match(/CR\s+([0-9/]+)/i)?.[1] ?? '';
+
+  const ac = parseFirstInt(acHpParts[0] || acFromSubtitle, 10);
+  const maxHp = Math.max(1, parseFirstInt(acHpParts[1] || hpFromSubtitle, 10));
+  const speed = (entry.stats?.['Speed'] ?? '30 ft').trim() || '30 ft';
+  const typeSegment = entry.subtitle.split('·')[0]?.trim() || 'Creature';
+  const size = parseMonsterSize(undefined, typeSegment);
+  const pb = crToProficiencyBonus(crRaw);
+
+  return {
+    name: entry.name,
+    kind: 'Companion',
+    creatureType: typeSegment,
+    size,
+    ac,
+    hp: { current: maxHp, max: maxHp, temp: 0 },
+    speed,
+    initiativeBonus: 0,
+    proficiencyBonus: pb,
+    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    saves: { str: false, dex: false, con: false, int: false, wis: false, cha: false },
+    skills: {},
+    senses: 'Passive Perception 10',
+    languages: '—',
+    conditions: [],
+    actions: [],
+    traits: '',
+    notes: entry.summary || `Added from ${entry.source} compendium.`,
+    active: true,
+    autoHealOnLongRest: true,
+    scalingMode: 'none',
+  };
+}
+
+export function companionToCompendiumEntry(
+  companion: Companion,
+  id: string,
+  source = 'Custom Companion'
+): CompendiumEntry {
+  const cloned = structuredClone(companion);
+  const { id: _ignored, ...companionData } = cloned;
+  const stats: Record<string, string> = {
+    'AC / HP': `${companion.ac} / ${companion.hp.max}`,
+    Speed: companion.speed,
+    'STR / DEX / CON': `${companion.abilities.str} / ${companion.abilities.dex} / ${companion.abilities.con}`,
+  };
+  if (companion.actions[0]) {
+    const a = companion.actions[0];
+    const parts: string[] = [];
+    if (a.toHit !== undefined && a.toHit !== null) parts.push(`${a.toHit >= 0 ? '+' : ''}${a.toHit} to hit`);
+    if (a.damageDice) {
+      const bonus = a.damageBonus ? `${a.damageBonus >= 0 ? '+' : ''}${a.damageBonus}` : '';
+      parts.push(`${a.damageDice}${bonus}${a.damageType ? ` ${a.damageType}` : ''}`);
+    }
+    stats[a.name] = parts.join(', ') || a.description || a.kind;
+  }
+
+  const summary =
+    companion.traits.trim() ||
+    companion.notes.trim() ||
+    `${companion.size} ${companion.creatureType}. AC ${companion.ac}, HP ${companion.hp.max}, Speed ${companion.speed}.`;
+
+  return {
+    id,
+    name: companion.name,
+    category: 'Monsters',
+    subtitle: `${companion.creatureType} · AC ${companion.ac} · HP ${companion.hp.max}`,
+    summary: summary.slice(0, 240),
+    source,
+    stats,
+    companionData: {
+      ...companionData,
+      hp: { current: companion.hp.max, max: companion.hp.max, temp: 0 },
+      conditions: [],
+      active: true,
+    },
+  };
 }
