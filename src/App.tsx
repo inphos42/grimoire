@@ -52,6 +52,7 @@ import {
 } from './engine/storage';
 import { STARTER_CHARACTERS } from './data/starters';
 import { DEFAULT_COMPENDIUM } from './data/compendium';
+import { loadSrdCompendium, mergeCompendiumWithSrd } from './data/srdCompendium';
 import { CharacterAvatar, GrimoireCrest } from './components/GrimoireCrest';
 import { DiceTrayDrawer, FloatingDiceButton, RollBanner } from './components/DiceTray';
 import { CharacterModal } from './components/CharacterModal';
@@ -81,8 +82,14 @@ export default function App() {
 
   const [characters, setCharacters] = useState<Character[]>(STARTER_CHARACTERS);
   const [activeId, setActiveId] = useState<string>(STARTER_CHARACTERS[0].id);
-  const [compendium, setCompendium] = useState<CompendiumEntry[]>(DEFAULT_COMPENDIUM);
+  const [userCompendium, setUserCompendium] = useState<CompendiumEntry[]>(DEFAULT_COMPENDIUM);
+  const [srdCompendium, setSrdCompendium] = useState<CompendiumEntry[]>([]);
   const [rollHistory, setRollHistory] = useState<DiceRollResult[]>([]);
+
+  const compendium = useMemo(
+    () => mergeCompendiumWithSrd(userCompendium, srdCompendium),
+    [userCompendium, srdCompendium]
+  );
 
   const [rollMode, setRollMode] = useState<RollMode>('normal');
   const [applyExhaustionToRolls, setApplyExhaustionToRolls] = useState(true);
@@ -152,7 +159,9 @@ export default function App() {
           });
           const existingIds = new Set(enriched.map((e) => e.id));
           const missingDefaults = DEFAULT_COMPENDIUM.filter((e) => !existingIds.has(e.id));
-          setCompendium(missingDefaults.length > 0 ? [...enriched, ...missingDefaults] : enriched);
+          // Filter out any legacy persisted SRD entries so the built-in SRD stays read-only & compact
+          const cleaned = enriched.filter((e) => !e.id.startsWith('srd-'));
+          setUserCompendium(missingDefaults.length > 0 ? [...cleaned, ...missingDefaults] : cleaned);
         }
         if (storedHistory.length > 0) {
           setRollHistory(storedHistory);
@@ -214,9 +223,23 @@ export default function App() {
   }, [activeId, hydrated]);
 
   useEffect(() => {
+    let active = true;
+    void loadSrdCompendium()
+      .then((entries) => {
+        if (active) setSrdCompendium(entries);
+      })
+      .catch(() => {
+        // Keep base compendium usable if chunk load fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!hydrated) return;
-    void saveCompendium(compendium);
-  }, [compendium, hydrated]);
+    void saveCompendium(userCompendium);
+  }, [userCompendium, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -349,10 +372,10 @@ export default function App() {
   };
 
   const handleImportConfirm = (preview: ImportPreview) => {
-    const result = applyImportPreview(characters, compendium, activeId, preview);
+    const result = applyImportPreview(characters, userCompendium, activeId, preview);
     if (preview.characters.length > 0) setRosterCleared(false);
     setCharacters(result.characters);
-    setCompendium(result.compendium);
+    setUserCompendium(result.compendium);
     setActiveId(result.activeId);
     if (preview.characters.length > 0) {
       if (result.switchToSheet) setActiveTab('sheet');
@@ -549,7 +572,7 @@ export default function App() {
             compendium={compendium}
             onChange={updateActiveCharacter}
             onSaveToCompendium={(entry) => {
-              setCompendium((prev) => {
+              setUserCompendium((prev) => {
                 const exists = prev.some(
                   (e) =>
                     e.id === entry.id ||

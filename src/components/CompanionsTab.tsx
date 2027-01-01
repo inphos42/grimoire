@@ -53,6 +53,7 @@ import {
 } from '../engine/rules';
 import { Modal } from './Modal';
 
+const CREATURE_PAGE_SIZE = 60;
 const SIZES: Companion['size'][] = ['Tiny', 'Small', 'Medium', 'Large', 'Huge'];
 const ACTION_KINDS: CompanionActionKind[] = ['Attack', 'Action', 'Bonus', 'Reaction'];
 const SCALING_OPTIONS: { value: CompanionScalingMode; label: string }[] = [
@@ -139,6 +140,7 @@ export function CompanionsTab({
   const [presetOpen, setPresetOpen] = useState(false);
   const [pickerSource, setPickerSource] = useState<'all' | 'presets' | 'compendium'>('all');
   const [presetSearch, setPresetSearch] = useState('');
+  const [visibleCreatureCount, setVisibleCreatureCount] = useState(CREATURE_PAGE_SIZE);
   const [editing, setEditing] = useState<Companion | null>(null);
   const [hpInputs, setHpInputs] = useState<Record<string, string>>({});
   const [openConditionsId, setOpenConditionsId] = useState<string | null>(null);
@@ -260,6 +262,7 @@ export function CompanionsTab({
               onClick={() => {
                 setPickerSource('all');
                 setPresetSearch('');
+                setVisibleCreatureCount(CREATURE_PAGE_SIZE);
                 setPresetOpen(true);
               }}
               className="codex-btn-ghost px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -696,7 +699,10 @@ export function CompanionsTab({
               <input
                 type="text"
                 value={presetSearch}
-                onChange={(e) => setPresetSearch(e.target.value)}
+                onChange={(e) => {
+                  setPresetSearch(e.target.value);
+                  setVisibleCreatureCount(CREATURE_PAGE_SIZE);
+                }}
                 placeholder="Search owl, beast, owlbear, dragon, CR..."
                 className="codex-input w-full pl-9 pr-3 py-2 text-sm"
               />
@@ -766,7 +772,7 @@ export function CompanionsTab({
                     </h3>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {filteredCompendiumCreatures.map((entry) => {
+                    {filteredCompendiumCreatures.slice(0, visibleCreatureCount).map((entry) => {
                       const resolved = resolveCompanionDataFromEntry(entry);
                       return (
                         <button
@@ -793,6 +799,18 @@ export function CompanionsTab({
                       );
                     })}
                   </div>
+                  {filteredCompendiumCreatures.length > visibleCreatureCount && (
+                    <div className="text-center pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCreatureCount((c) => c + CREATURE_PAGE_SIZE)}
+                        className="codex-btn-ghost px-4 py-1.5 text-xs font-medium text-[var(--primary)]"
+                      >
+                        Show more ({filteredCompendiumCreatures.length - visibleCreatureCount}{' '}
+                        remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

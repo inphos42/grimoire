@@ -461,5 +461,32 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect(missingDialog).toBeHidden();
     await expect(page.getByText('Action Surge', { exact: true }).first()).toBeVisible();
   });
+
+  test('browses built-in SRD 5.2 compendium with pagination, CC-BY-4.0 attribution, and attaches SRD spell & monster', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    // Wait for lazy-loaded SRD 5.2 chunk to merge
+    await expect(page.getByRole('heading', { name: /Compendium \(1\d{3}\)/ })).toBeVisible();
+    await expect(page.getByText(/System Reference Document 5\.2/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Show more \(\d+ remaining\)/ })).toBeVisible();
+
+    // Search and attach SRD spell Magic Missile
+    await page.getByPlaceholder('Search compendium...').fill('Magic Missile');
+    await page.getByRole('button', { name: '+ Attach' }).first().click();
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Spells' }).click();
+    await expect(page.getByText('Magic Missile').first()).toBeVisible();
+
+    // Spawn an SRD monster in Companions picker
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
+    await page.getByRole('button', { name: 'Add Preset / Creature' }).click();
+    const modal = page.getByRole('dialog', { name: 'Add Companion or Creature' });
+    await modal.getByRole('button', { name: /^Compendium \(3\d{2}\)/ }).click();
+    await modal.getByPlaceholder(/Search owl/).fill('Aboleth');
+    await modal.getByRole('button', { name: /^Aboleth/ }).click();
+    await expect(page.getByRole('heading', { name: 'Aboleth' })).toBeVisible();
+    await expect(page.getByText('150 / 150')).toBeVisible();
+  });
 });
+
 

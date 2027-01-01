@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -29,8 +29,11 @@ import {
 } from '../engine/importExport';
 import { formatClassesSummary, getCharacterClasses } from '../engine/multiclass';
 import { isCompendiumCreatureEntry } from '../engine/companions';
+import { SRD_ATTRIBUTION } from '../data/srdCompendium';
 import { CharacterAvatar } from './GrimoireCrest';
 import { Modal } from './Modal';
+
+const COMPENDIUM_PAGE_SIZE = 60;
 
 const COMPENDIUM_CATEGORIES: (CompendiumCategory | 'All')[] = [
   'All',
@@ -74,6 +77,7 @@ export function LibraryTab({
 }) {
   const [compSearch, setCompSearch] = useState('');
   const [compCategory, setCompCategory] = useState<CompendiumCategory | 'All'>('All');
+  const [visibleCompCount, setVisibleCompCount] = useState(COMPENDIUM_PAGE_SIZE);
   const [inspectEntry, setInspectEntry] = useState<CompendiumEntry | null>(null);
   const [confirmRemoveAllOpen, setConfirmRemoveAllOpen] = useState(false);
 
@@ -86,16 +90,22 @@ export function LibraryTab({
 
   const LARGE_TEXT_THRESHOLD = 16_000;
 
-  const filteredComp = compendium.filter((e) => {
-    if (compCategory !== 'All' && e.category !== compCategory) return false;
-    if (!compSearch.trim()) return true;
-    const q = compSearch.toLowerCase();
-    return (
-      e.name.toLowerCase().includes(q) ||
-      e.subtitle.toLowerCase().includes(q) ||
-      e.summary.toLowerCase().includes(q)
-    );
-  });
+  const filteredComp = useMemo(() => {
+    const q = compSearch.trim().toLowerCase();
+    return compendium.filter((e) => {
+      if (compCategory !== 'All' && e.category !== compCategory) return false;
+      if (!q) return true;
+      return (
+        e.name.toLowerCase().includes(q) ||
+        e.subtitle.toLowerCase().includes(q) ||
+        e.source.toLowerCase().includes(q) ||
+        e.summary.toLowerCase().includes(q)
+      );
+    });
+  }, [compendium, compCategory, compSearch]);
+
+  const visibleComp = filteredComp.slice(0, visibleCompCount);
+  const remainingCompCount = Math.max(0, filteredComp.length - visibleComp.length);
 
   const handleAnalyze = (raw: string, fileInfo?: { name: string; sizeBytes: number }) => {
     if (!raw.trim()) {
@@ -312,7 +322,10 @@ export function LibraryTab({
             <input
               type="text"
               value={compSearch}
-              onChange={(e) => setCompSearch(e.target.value)}
+              onChange={(e) => {
+                setCompSearch(e.target.value);
+                setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
+              }}
               placeholder="Search compendium..."
               className="codex-input w-full pl-9 pr-3 py-2 text-sm"
             />
@@ -324,7 +337,10 @@ export function LibraryTab({
             <button
               key={cat}
               type="button"
-              onClick={() => setCompCategory(cat)}
+              onClick={() => {
+                setCompCategory(cat);
+                setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0 border ${
                 compCategory === cat
                   ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
@@ -342,7 +358,7 @@ export function LibraryTab({
           </p>
         ) : (
           <div className="divide-y divide-[var(--border)] max-h-[420px] overflow-y-auto pr-1">
-            {filteredComp.map((entry) => {
+            {visibleComp.map((entry) => {
               const canAttach = Boolean(
                 entry.spellData ||
                   entry.itemData ||
@@ -389,8 +405,22 @@ export function LibraryTab({
                 </div>
               );
             })}
+            {remainingCompCount > 0 && (
+              <div className="py-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCompCount((c) => c + COMPENDIUM_PAGE_SIZE)}
+                  className="codex-btn-ghost px-4 py-2 text-xs font-medium text-[var(--primary)]"
+                >
+                  Show more ({remainingCompCount} remaining)
+                </button>
+              </div>
+            )}
           </div>
         )}
+        <p className="text-[11px] text-[var(--muted)] pt-1 border-t border-[var(--border)]">
+          Showing {visibleComp.length} of {filteredComp.length} matching entries · {SRD_ATTRIBUTION}
+        </p>
       </section>
 
       {/* Import & Export */}
