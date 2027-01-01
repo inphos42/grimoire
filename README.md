@@ -46,6 +46,8 @@ The core engine (`src/engine/`) follows Hexagonal Architecture with explicit por
 
 Use `START_PREVIEW=1 npm run test:e2e` when no dev server is already running on port 3000.
 
-## Attribution
+## License & Attribution
 
-Includes material from the **System Reference Document 5.2 (SRD 5.2)** by Wizards of the Coast LLC, licensed under the **Creative Commons Attribution 4.0 International License (CC-BY-4.0)**.
+The source code is licensed under the [MIT License](LICENSE).
+
+The bundled SRD 5.2 dataset (`src/data/srd2024.json`) is excluded from the MIT License and remains licensed under the **Creative Commons Attribution 4.0 International License (CC-BY-4.0)**. It includes material from the **System Reference Document 5.2 (SRD 5.2)** by Wizards of the Coast LLC.
