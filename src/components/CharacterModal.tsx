@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
-import type { AbilityKey, Character, ClassEntry } from '../types/dnd';
+import { AlertTriangle, Plus, Sparkles, Trash2 } from 'lucide-react';
+import type { AbilityKey, Character, ClassEntry, CompendiumEntry } from '../types/dnd';
 import {
   getHeroicInspirationMax,
   getProficiencyBonus,
@@ -24,6 +24,7 @@ import {
 } from '../engine/multiclass';
 import { Modal } from './Modal';
 import { CharacterAvatar } from './GrimoireCrest';
+import { MissingFeaturesModal } from './MissingFeaturesModal';
 
 const PORTRAIT_PRESETS = [
   { label: 'Aldric', url: '/src/assets/images/portrait_aldric_1798141195175.jpg' },
@@ -35,24 +36,29 @@ export function CharacterModal({
   open,
   mode,
   initial,
+  compendium = [],
   onClose,
   onSave,
   onSwitchToWizard,
   onOpenLevelUp,
+  onNotify,
 }: {
   open: boolean;
   mode: 'create' | 'edit';
   initial: Character;
+  compendium?: CompendiumEntry[];
   onClose: () => void;
   onSave: (updated: Character) => void;
   onSwitchToWizard?: () => void;
   onOpenLevelUp?: (nextClasses: ClassEntry[]) => void;
+  onNotify?: (msg: string) => void;
 }) {
   const [draft, setDraft] = useState<Character>(initial);
   const [draftClasses, setDraftClasses] = useState<ClassEntry[]>(() =>
     getCharacterClasses(initial)
   );
   const [autoCalcSlots, setAutoCalcSlots] = useState(false);
+  const [missingOpen, setMissingOpen] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -60,6 +66,8 @@ export function CharacterModal({
       setDraft(initial);
       setDraftClasses(initialClasses);
       setAutoCalcSlots(initialClasses.length > 1 || mode === 'create');
+    } else {
+      setMissingOpen(false);
     }
   }, [open, initial, mode]);
 
@@ -150,9 +158,12 @@ export function CharacterModal({
   };
 
   return (
+    <>
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!missingOpen) onClose();
+      }}
       title={mode === 'create' ? 'New Character' : 'Edit Profile'}
       subtitle={`Total Level ${totalLevel} · Proficiency Bonus +${pb}`}
       maxWidth="max-w-2xl"
@@ -432,6 +443,21 @@ export function CharacterModal({
               </button>
             </div>
           )}
+
+          {mode === 'edit' && (
+            <div className="pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--muted)]">
+                Missing features from an import? Diff against the Compendium &amp; 2024 PHB.
+              </span>
+              <button
+                type="button"
+                onClick={() => setMissingOpen(true)}
+                className="text-[var(--primary)] font-medium hover:underline whitespace-nowrap inline-flex items-center gap-1"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> Find Missing Features
+              </button>
+            </div>
+          )}
         </section>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -553,5 +579,32 @@ export function CharacterModal({
         </div>
       </form>
     </Modal>
+    <MissingFeaturesModal
+      open={missingOpen}
+      character={{
+        ...draft,
+        classes: draftClasses,
+        className: draftClasses[0]?.name ?? draft.className,
+        subclass: draftClasses[0]?.subclass ?? draft.subclass,
+        level: totalLevel,
+      }}
+      compendium={compendium}
+      onClose={() => setMissingOpen(false)}
+      onApply={(updated, addedFeatures, addedResources) => {
+        setDraft((prev) => ({
+          ...prev,
+          features: updated.features,
+          resources: updated.resources,
+        }));
+        if (onNotify) {
+          onNotify(
+            addedResources > 0
+              ? `Added ${addedFeatures} feature(s) and ${addedResources} tracker(s) to draft — click Save Changes.`
+              : `Added ${addedFeatures} feature(s) to draft — click Save Changes.`
+          );
+        }
+      }}
+    />
+    </>
   );
 }

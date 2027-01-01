@@ -521,9 +521,11 @@ export default function App() {
         {activeTab === 'combat' && activeCharacter && (
           <CombatTab
             character={activeCharacter}
+            compendium={compendium}
             onChange={updateActiveCharacter}
             onRollCheck={handleRollCheck}
             onRollFormula={handleRollFormula}
+            onNotify={notify}
           />
         )}
         {activeTab === 'spells' && activeCharacter && (
@@ -680,6 +682,7 @@ export default function App() {
             ? createEmptyCharacter({ name: 'New Adventurer' })
             : activeCharacter
         }
+        compendium={compendium}
         onClose={() => setCharModal((m) => ({ ...m, open: false }))}
         onSave={(saved) => {
           if (charModal.mode === 'create') setRosterCleared(false);
@@ -690,6 +693,7 @@ export default function App() {
           setWizardOpen(true);
         }}
         onOpenLevelUp={(nextClasses) => setLevelUpState({ open: true, presetClasses: nextClasses })}
+        onNotify={notify}
       />
       {activeCharacter && (
         <RestModal

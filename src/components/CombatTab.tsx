@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Dices, Pencil, Plus, RotateCcw, Swords, Trash2 } from 'lucide-react';
+import { Dices, Pencil, Plus, RotateCcw, Sparkles, Swords, Trash2 } from 'lucide-react';
 import type {
   AbilityKey,
   AttackEntry,
   Character,
+  CompendiumEntry,
   FeatureActionType,
   FeatureEntry,
   RechargeType,
@@ -18,6 +19,7 @@ import {
   WEAPON_MASTERIES,
 } from '../engine/rules';
 import { Modal } from './Modal';
+import { MissingFeaturesModal } from './MissingFeaturesModal';
 
 const MASTERY_LIST = Object.keys(WEAPON_MASTERIES) as WeaponMastery[];
 const RECHARGE_TYPES: RechargeType[] = ['Short', 'Long', 'Daily', 'Manual'];
@@ -36,14 +38,18 @@ function formatAttackDamageFormula(damageDice: string, bonus: number): string {
 
 export function CombatTab({
   character,
+  compendium = [],
   onChange,
   onRollCheck,
   onRollFormula,
+  onNotify,
 }: {
   character: Character;
+  compendium?: CompendiumEntry[];
   onChange: (updated: Character) => void;
   onRollCheck: (label: string, modifier: number) => void;
   onRollFormula: (formula: string, label: string) => void;
+  onNotify?: (msg: string) => void;
 }) {
   const [featureFilter, setFeatureFilter] = useState<FeatureActionType | 'All'>('All');
   const [expandedMastery, setExpandedMastery] = useState<string | null>(null);
@@ -51,6 +57,7 @@ export function CombatTab({
   const [editingAttack, setEditingAttack] = useState<AttackEntry | null>(null);
   const [editingResource, setEditingResource] = useState<ResourceTracker | null>(null);
   const [editingFeature, setEditingFeature] = useState<FeatureEntry | null>(null);
+  const [missingOpen, setMissingOpen] = useState(false);
 
   const saveAttack = (entry: AttackEntry) => {
     const exists = character.attacks.some((a) => a.id === entry.id);
@@ -416,6 +423,13 @@ export function CombatTab({
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => setMissingOpen(true)}
+              className="codex-btn-ghost px-3 py-1.5 text-xs inline-flex items-center gap-1.5 whitespace-nowrap text-[var(--primary)] hover:border-[var(--primary)]"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Find Missing
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -814,6 +828,23 @@ export function CombatTab({
           </div>
         </Modal>
       )}
+
+      <MissingFeaturesModal
+        open={missingOpen}
+        character={character}
+        compendium={compendium}
+        onClose={() => setMissingOpen(false)}
+        onApply={(updated, addedFeatures, addedResources) => {
+          onChange(updated);
+          if (onNotify) {
+            onNotify(
+              addedResources > 0
+                ? `Added ${addedFeatures} feature(s) and ${addedResources} tracker(s).`
+                : `Added ${addedFeatures} feature(s).`
+            );
+          }
+        }}
+      />
     </div>
   );
 }

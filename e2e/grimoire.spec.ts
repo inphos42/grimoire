@@ -414,4 +414,52 @@ test.describe('Grimoire E2E user journeys', () => {
     await page.reload();
     await expect(page.getByText('No characters in your roster')).toBeVisible();
   });
+
+  test('diffs and adds missing features from Edit Profile (with Escape closing only inner modal) and Combat tab', async ({
+    page,
+  }) => {
+    // Open Edit Profile on Aldric Thorne (Fighter 5) and launch Find Missing Features
+    await page.getByRole('button', { name: 'Edit Profile' }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit Profile' });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByRole('button', { name: 'Find Missing Features' }).click();
+
+    const missingDialog = page.getByRole('dialog', { name: 'Find Missing Features' });
+    await expect(missingDialog).toBeVisible();
+
+    // Escape must close only the inner Find Missing Features dialog, keeping Edit Profile open
+    await page.keyboard.press('Escape');
+    await expect(missingDialog).toBeHidden();
+    await expect(editDialog).toBeVisible();
+
+    // Re-open, select only Second Wind, apply to draft, and save Edit Profile
+    await editDialog.getByRole('button', { name: 'Find Missing Features' }).click();
+    await expect(missingDialog).toBeVisible();
+    await missingDialog.getByRole('button', { name: 'Clear' }).click();
+    await missingDialog.getByPlaceholder('Search missing features, traits, or feats...').fill('Second Wind');
+    await missingDialog.getByRole('button', { name: /^Second Wind\s/ }).click();
+    await missingDialog.getByRole('button', { name: 'Add 1 Selected' }).click();
+    await expect(missingDialog).toBeHidden();
+
+    await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(editDialog).toBeHidden();
+
+    // Verify Second Wind is now on the Combat tab, then add Action Surge directly from Combat -> Find Missing
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Combat' }).click();
+    await expect(page.getByText('Second Wind', { exact: true }).first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Find Missing' }).click();
+    await expect(missingDialog).toBeVisible();
+    await missingDialog.getByRole('button', { name: 'Clear' }).click();
+    // Second Wind must no longer be listed as missing (Tactical Mind still mentions it in its text)
+    await missingDialog.getByPlaceholder('Search missing features, traits, or feats...').fill('Second Wind');
+    await expect(missingDialog.getByRole('button', { name: /^Second Wind\s/ })).toBeHidden();
+
+    await missingDialog.getByPlaceholder('Search missing features, traits, or feats...').fill('Action Surge');
+    await missingDialog.getByRole('button', { name: /^Action Surge\s/ }).click();
+    await missingDialog.getByRole('button', { name: 'Add 1 Selected' }).click();
+    await expect(missingDialog).toBeHidden();
+    await expect(page.getByText('Action Surge', { exact: true }).first()).toBeVisible();
+  });
 });
+
