@@ -167,7 +167,9 @@ export default function App() {
           setRollHistory(storedHistory);
         }
       } catch {
-        // Proceed with starter data if local storage hydration fails unexpectedly
+        if (active) {
+          notify('Could not restore saved browser data — loaded starter sheet instead.');
+        }
       } finally {
         if (active) setHydrated(true);
       }
@@ -229,7 +231,9 @@ export default function App() {
         if (active) setSrdCompendium(entries);
       })
       .catch(() => {
-        // Keep base compendium usable if chunk load fails
+        if (active) {
+          notify('Built-in SRD 5.2 compendium failed to load. Check your connection and reload.');
+        }
       });
     return () => {
       active = false;

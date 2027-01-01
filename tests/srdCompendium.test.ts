@@ -4,7 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CompendiumEntry } from '../src/types/dnd';
 import { DEFAULT_COMPENDIUM } from '../src/data/compendium';
-import { mergeCompendiumWithSrd, SRD_SOURCE_LABEL } from '../src/data/srdCompendium';
+import {
+  classifyCompendiumSource,
+  filterCompendiumEntries,
+  isSubclassEntry,
+  mergeCompendiumWithSrd,
+  parseCompendiumCr,
+  SRD_SOURCE_LABEL,
+} from '../src/data/srdCompendium';
 import { collectMissingFeatures } from '../src/engine/featureDiff';
 import { createEmptyCharacter } from '../src/engine/rules';
 
@@ -71,5 +78,59 @@ describe('Built-in SRD 5.2 compendium', () => {
       diff.compendiumFeats.some((f) => f.feature.name === 'Grappler' || f.feature.name === 'Skilled'),
       'Expected SRD feats to appear in Find Missing Features'
     );
+  });
+
+  it('filters compendium entries by source, spell level, monster CR band, and base class vs subclass', () => {
+    const merged = mergeCompendiumWithSrd(DEFAULT_COMPENDIUM, srdEntries);
+
+    assert.equal(classifyCompendiumSource(DEFAULT_COMPENDIUM[0]), 'core2024');
+    assert.equal(classifyCompendiumSource(srdEntries[0]), 'srd');
+    assert.equal(
+      classifyCompendiumSource({
+        ...DEFAULT_COMPENDIUM[0],
+        id: 'custom-1',
+        source: 'Fight Club XML',
+      }),
+      'custom'
+    );
+
+    const srdSpellsL3 = filterCompendiumEntries(merged, {
+      category: 'Spells',
+      search: '',
+      source: 'srd',
+      spellLevel: 3,
+    });
+    assert.ok(srdSpellsL3.length > 0);
+    assert.ok(srdSpellsL3.every((e) => e.spellData?.level === 3 && e.source === SRD_SOURCE_LABEL));
+    assert.ok(srdSpellsL3.some((e) => e.name === 'Fireball'));
+
+    const highCr = filterCompendiumEntries(merged, {
+      category: 'Monsters',
+      search: '',
+      crBand: '11+',
+    });
+    assert.ok(highCr.length > 0);
+    assert.ok(highCr.every((e) => (parseCompendiumCr(e) ?? 0) >= 11));
+
+    const fractional = {
+      ...srdEntries.find((e) => e.category === 'Monsters')!,
+      subtitle: 'Small Beast · CR 1/4 · AC 12 · HP 10',
+    };
+    assert.equal(parseCompendiumCr(fractional), 0.25);
+
+    const subclasses = filterCompendiumEntries(merged, {
+      category: 'Classes',
+      search: '',
+      classKind: 'subclass',
+    });
+    const baseClasses = filterCompendiumEntries(merged, {
+      category: 'Classes',
+      search: '',
+      classKind: 'base',
+    });
+    assert.equal(subclasses.length, 12);
+    assert.ok(subclasses.every(isSubclassEntry));
+    assert.ok(baseClasses.length >= 12);
+    assert.ok(baseClasses.every((e) => !isSubclassEntry(e)));
   });
 });

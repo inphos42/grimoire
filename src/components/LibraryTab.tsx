@@ -29,7 +29,14 @@ import {
 } from '../engine/importExport';
 import { formatClassesSummary, getCharacterClasses } from '../engine/multiclass';
 import { isCompendiumCreatureEntry } from '../engine/companions';
-import { SRD_ATTRIBUTION } from '../data/srdCompendium';
+import {
+  filterCompendiumEntries,
+  isSubclassEntry,
+  SRD_ATTRIBUTION,
+  type CompendiumClassFilter,
+  type CompendiumCrFilter,
+  type CompendiumSourceFilter,
+} from '../data/srdCompendium';
 import { CharacterAvatar } from './GrimoireCrest';
 import { Modal } from './Modal';
 
@@ -77,6 +84,10 @@ export function LibraryTab({
 }) {
   const [compSearch, setCompSearch] = useState('');
   const [compCategory, setCompCategory] = useState<CompendiumCategory | 'All'>('All');
+  const [compSource, setCompSource] = useState<CompendiumSourceFilter>('all');
+  const [compSpellLevel, setCompSpellLevel] = useState<number | 'all'>('all');
+  const [compCrBand, setCompCrBand] = useState<CompendiumCrFilter>('all');
+  const [compClassKind, setCompClassKind] = useState<CompendiumClassFilter>('all');
   const [visibleCompCount, setVisibleCompCount] = useState(COMPENDIUM_PAGE_SIZE);
   const [inspectEntry, setInspectEntry] = useState<CompendiumEntry | null>(null);
   const [confirmRemoveAllOpen, setConfirmRemoveAllOpen] = useState(false);
@@ -90,19 +101,18 @@ export function LibraryTab({
 
   const LARGE_TEXT_THRESHOLD = 16_000;
 
-  const filteredComp = useMemo(() => {
-    const q = compSearch.trim().toLowerCase();
-    return compendium.filter((e) => {
-      if (compCategory !== 'All' && e.category !== compCategory) return false;
-      if (!q) return true;
-      return (
-        e.name.toLowerCase().includes(q) ||
-        e.subtitle.toLowerCase().includes(q) ||
-        e.source.toLowerCase().includes(q) ||
-        e.summary.toLowerCase().includes(q)
-      );
-    });
-  }, [compendium, compCategory, compSearch]);
+  const filteredComp = useMemo(
+    () =>
+      filterCompendiumEntries(compendium, {
+        category: compCategory,
+        search: compSearch,
+        source: compSource,
+        spellLevel: compSpellLevel,
+        crBand: compCrBand,
+        classKind: compClassKind,
+      }),
+    [compendium, compCategory, compSearch, compSource, compSpellLevel, compCrBand, compClassKind]
+  );
 
   const visibleComp = filteredComp.slice(0, visibleCompCount);
   const remainingCompCount = Math.max(0, filteredComp.length - visibleComp.length);
@@ -178,7 +188,7 @@ export function LibraryTab({
               <button
                 type="button"
                 onClick={() => onToggleTheme('dark')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   theme === 'dark'
                     ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
                     : 'text-[var(--muted)] hover:text-[var(--text)]'
@@ -189,7 +199,7 @@ export function LibraryTab({
               <button
                 type="button"
                 onClick={() => onToggleTheme('light')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   theme === 'light'
                     ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
                     : 'text-[var(--muted)] hover:text-[var(--text)]'
@@ -268,7 +278,7 @@ export function LibraryTab({
                   <button
                     type="button"
                     onClick={() => onSwitchCharacter(char.id)}
-                    className="text-xs font-medium text-[var(--primary)] hover:underline inline-flex items-center gap-1"
+                    className="min-h-[32px] text-xs font-medium text-[var(--primary)] hover:underline inline-flex items-center gap-1"
                   >
                     {isActive ? (
                       <>
@@ -332,24 +342,97 @@ export function LibraryTab({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {COMPENDIUM_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => {
-                setCompCategory(cat);
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {COMPENDIUM_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setCompCategory(cat);
+                  setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
+                }}
+                className={`min-h-[32px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0 border ${
+                  compCategory === cat
+                    ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
+                    : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              aria-label="Filter compendium by source"
+              value={compSource}
+              onChange={(e) => {
+                setCompSource(e.target.value as CompendiumSourceFilter);
                 setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0 border ${
-                compCategory === cat
-                  ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
-                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]'
-              }`}
+              className="codex-input min-h-[32px] px-2.5 py-1 text-xs"
             >
-              {cat}
-            </button>
-          ))}
+              <option value="all">All Sources</option>
+              <option value="srd">SRD 5.2</option>
+              <option value="core2024">Core 2024</option>
+              <option value="custom">Custom / Imported</option>
+            </select>
+
+            {compCategory === 'Spells' && (
+              <select
+                aria-label="Filter spells by level"
+                value={compSpellLevel === 'all' ? 'all' : String(compSpellLevel)}
+                onChange={(e) => {
+                  setCompSpellLevel(e.target.value === 'all' ? 'all' : Number(e.target.value));
+                  setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
+                }}
+                className="codex-input min-h-[32px] px-2.5 py-1 text-xs"
+              >
+                <option value="all">All Levels</option>
+                <option value="0">Cantrip</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => (
+                  <option key={lvl} value={String(lvl)}>
+                    Level {lvl}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {compCategory === 'Monsters' && (
+              <select
+                aria-label="Filter monsters by CR"
+                value={compCrBand}
+                onChange={(e) => {
+                  setCompCrBand(e.target.value as CompendiumCrFilter);
+                  setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
+                }}
+                className="codex-input min-h-[32px] px-2.5 py-1 text-xs"
+              >
+                <option value="all">All CR</option>
+                <option value="0-1">CR 0–1</option>
+                <option value="2-4">CR 2–4</option>
+                <option value="5-10">CR 5–10</option>
+                <option value="11+">CR 11+</option>
+              </select>
+            )}
+
+            {compCategory === 'Classes' && (
+              <select
+                aria-label="Filter base classes or subclasses"
+                value={compClassKind}
+                onChange={(e) => {
+                  setCompClassKind(e.target.value as CompendiumClassFilter);
+                  setVisibleCompCount(COMPENDIUM_PAGE_SIZE);
+                }}
+                className="codex-input min-h-[32px] px-2.5 py-1 text-xs"
+              >
+                <option value="all">Classes &amp; Subclasses</option>
+                <option value="base">Base Classes</option>
+                <option value="subclass">Subclasses</option>
+              </select>
+            )}
+          </div>
         </div>
 
         {filteredComp.length === 0 ? (
@@ -366,6 +449,7 @@ export function LibraryTab({
                   entry.attackData ||
                   isCompendiumCreatureEntry(entry)
               );
+              const isSubclass = isSubclassEntry(entry);
               return (
                 <div
                   key={entry.id}
@@ -378,6 +462,11 @@ export function LibraryTab({
                   >
                     <div className="flex flex-wrap items-baseline gap-2">
                       <span className="font-medium text-sm text-[var(--text)]">{entry.name}</span>
+                      {isSubclass && (
+                        <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--primary)]">
+                          Subclass
+                        </span>
+                      )}
                       <span className="text-xs text-[var(--muted)]">
                         {entry.category} · {entry.subtitle} · {entry.source}
                       </span>
@@ -389,7 +478,7 @@ export function LibraryTab({
                       <button
                         type="button"
                         onClick={() => onAttachEntry(entry)}
-                        className="codex-btn-ghost px-3 py-1.5 text-xs font-medium text-[var(--primary)] hover:border-[var(--primary)] whitespace-nowrap"
+                        className="codex-btn-ghost min-h-[32px] px-3 py-1.5 text-xs font-medium text-[var(--primary)] hover:border-[var(--primary)] whitespace-nowrap"
                       >
                         + Attach
                       </button>
@@ -397,7 +486,7 @@ export function LibraryTab({
                     <button
                       type="button"
                       onClick={() => setInspectEntry(entry)}
-                      className="text-xs text-[var(--muted)] hover:text-[var(--text)] px-2 py-1"
+                      className="min-h-[32px] text-xs text-[var(--muted)] hover:text-[var(--text)] px-2.5 py-1"
                     >
                       Details
                     </button>

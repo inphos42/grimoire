@@ -256,16 +256,18 @@ export function GearTab({
                 <div className="inline-flex items-center gap-1.5 font-mono tabular-nums">
                   <button
                     type="button"
+                    aria-label={`Decrease quantity of ${item.name}`}
                     onClick={() => adjustQty(item.id, -1)}
-                    className="w-6 h-6 rounded border border-[var(--border-strong)] hover:border-[var(--primary)]"
+                    className="min-w-[32px] min-h-[32px] rounded border border-[var(--border-strong)] hover:border-[var(--primary)]"
                   >
                     -
                   </button>
                   <span className="w-6 text-center">{item.qty}</span>
                   <button
                     type="button"
+                    aria-label={`Increase quantity of ${item.name}`}
                     onClick={() => adjustQty(item.id, 1)}
-                    className="w-6 h-6 rounded border border-[var(--border-strong)] hover:border-[var(--primary)]"
+                    className="min-w-[32px] min-h-[32px] rounded border border-[var(--border-strong)] hover:border-[var(--primary)]"
                   >
                     +
                   </button>
@@ -282,7 +284,7 @@ export function GearTab({
                   <button
                     type="button"
                     onClick={() => toggleEquipped(item.id)}
-                    className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
                       item.equipped
                         ? 'border-[var(--tertiary)] text-[var(--tertiary)] bg-[var(--tertiary)]/10'
                         : 'border-[var(--border)] text-[var(--muted)]'
@@ -293,7 +295,7 @@ export function GearTab({
                   <button
                     type="button"
                     onClick={() => toggleAttuned(item)}
-                    className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 py-1 rounded text-[11px] font-medium border transition-colors ${
                       item.attuned
                         ? 'border-[var(--primary)] text-[var(--primary)] bg-[var(--primary)]/15'
                         : 'border-[var(--border)] text-[var(--muted)]'

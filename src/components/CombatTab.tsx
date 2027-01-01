@@ -197,7 +197,7 @@ export function CombatTab({
                           <button
                             type="button"
                             onClick={() => setExpandedMastery(showMastery ? null : atk.id)}
-                            className="font-medium text-[var(--tertiary)] hover:underline"
+                            className="min-h-[32px] inline-flex items-center font-medium text-[var(--tertiary)] hover:underline"
                           >
                             Mastery: {atk.mastery} {showMastery ? '(hide)' : '(rules)'}
                           </button>
@@ -357,7 +357,7 @@ export function CombatTab({
                               })
                             }
                             aria-label={`${res.name} charge ${idx + 1}`}
-                            className="w-6 h-6 rounded-md border transition-colors"
+                            className="min-w-[32px] min-h-[32px] rounded-md border transition-colors"
                             style={{
                               borderColor: 'var(--primary)',
                               backgroundColor: available ? 'var(--primary)' : 'transparent',

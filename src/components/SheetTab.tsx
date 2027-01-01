@@ -485,36 +485,44 @@ export function SheetTab({
               <span>Death Saves</span>
             </div>
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1" title="Successes">
+              <div className="flex items-center gap-0.5" title="Successes">
                 {[1, 2, 3].map((n) => (
                   <button
                     key={`s-${n}`}
                     type="button"
                     aria-label={`Death save success ${n}`}
                     onClick={() => setDeathSave('successes', n)}
-                    className="w-5 h-5 rounded-full border transition-colors"
-                    style={{
-                      borderColor: 'var(--health)',
-                      backgroundColor:
-                        character.deathSaves.successes >= n ? 'var(--health)' : 'transparent',
-                    }}
-                  />
+                    className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-[var(--hover)] transition-colors"
+                  >
+                    <span
+                      className="w-5 h-5 rounded-full border transition-colors"
+                      style={{
+                        borderColor: 'var(--health)',
+                        backgroundColor:
+                          character.deathSaves.successes >= n ? 'var(--health)' : 'transparent',
+                      }}
+                    />
+                  </button>
                 ))}
               </div>
-              <div className="flex items-center gap-1" title="Failures">
+              <div className="flex items-center gap-0.5" title="Failures">
                 {[1, 2, 3].map((n) => (
                   <button
                     key={`f-${n}`}
                     type="button"
                     aria-label={`Death save failure ${n}`}
                     onClick={() => setDeathSave('failures', n)}
-                    className="w-5 h-5 rounded-full border transition-colors"
-                    style={{
-                      borderColor: 'var(--crimson)',
-                      backgroundColor:
-                        character.deathSaves.failures >= n ? 'var(--crimson)' : 'transparent',
-                    }}
-                  />
+                    className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-[var(--hover)] transition-colors"
+                  >
+                    <span
+                      className="w-5 h-5 rounded-full border transition-colors"
+                      style={{
+                        borderColor: 'var(--crimson)',
+                        backgroundColor:
+                          character.deathSaves.failures >= n ? 'var(--crimson)' : 'transparent',
+                      }}
+                    />
+                  </button>
                 ))}
               </div>
             </div>

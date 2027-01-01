@@ -471,19 +471,36 @@ test.describe('Grimoire E2E user journeys', () => {
     await expect(page.getByText(/System Reference Document 5\.2/)).toBeVisible();
     await expect(page.getByRole('button', { name: /Show more \(\d+ remaining\)/ })).toBeVisible();
 
+    // Verify contextual compendium sub-filters (Spells level, Classes subclasses, Monsters CR)
+    const mainArea = page.getByRole('main');
+    await mainArea.getByRole('button', { name: 'Spells', exact: true }).click();
+    await mainArea.getByLabel('Filter spells by level').selectOption('3');
+    await mainArea.getByPlaceholder('Search compendium...').fill('Fireball');
+    await expect(mainArea.getByText('Fireball').first()).toBeVisible();
+    await mainArea.getByPlaceholder('Search compendium...').fill('');
+    await mainArea.getByLabel('Filter spells by level').selectOption('all');
+
+    await mainArea.getByRole('button', { name: 'Classes', exact: true }).click();
+    await mainArea.getByLabel('Filter base classes or subclasses').selectOption('subclass');
+    await expect(mainArea.getByText('Champion').first()).toBeVisible();
+    await mainArea.getByRole('button', { name: 'All', exact: true }).click();
+
     // Search and attach SRD spell Magic Missile
     await page.getByPlaceholder('Search compendium...').fill('Magic Missile');
     await page.getByRole('button', { name: '+ Attach' }).first().click();
     await page.getByLabel('Primary navigation').getByRole('button', { name: 'Spells' }).click();
     await expect(page.getByText('Magic Missile').first()).toBeVisible();
 
-    // Spawn an SRD monster in Companions picker
+    // Spawn an SRD monster in Companions picker & verify modal locks background scroll
     await page.getByLabel('Primary navigation').getByRole('button', { name: 'Companions' }).click();
     await page.getByRole('button', { name: 'Add Preset / Creature' }).click();
     const modal = page.getByRole('dialog', { name: 'Add Companion or Creature' });
+    await expect(modal).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
     await modal.getByRole('button', { name: /^Compendium \(3\d{2}\)/ }).click();
     await modal.getByPlaceholder(/Search owl/).fill('Aboleth');
     await modal.getByRole('button', { name: /^Aboleth/ }).click();
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
     await expect(page.getByRole('heading', { name: 'Aboleth' })).toBeVisible();
     await expect(page.getByText('150 / 150')).toBeVisible();
   });

@@ -89,4 +89,24 @@ describe('storage service (London-style port/adapter tests)', () => {
     storage.setRosterCleared(false);
     assert.equal(storage.getRosterCleared(), false);
   });
+
+  it('reports driver and fallback failures through optional onError callback', async () => {
+    const errors: string[] = [];
+    const mockDriver = createMockPersistenceDriver({ shouldThrow: true });
+    const mockKv = createInMemoryKvStore({ shouldThrow: true });
+    const storage = createStorageService(mockDriver.driver, mockKv.kv, {
+      onError: (op) => errors.push(op),
+    });
+
+    await storage.saveCharacters([createEmptyCharacter({ id: 'c3', name: 'Err' })]);
+    const loaded = await storage.loadCharacters();
+
+    assert.equal(loaded, null);
+    assert.deepEqual(errors, [
+      'save-driver:characters',
+      'save-fallback:characters',
+      'load-driver:characters',
+      'load-fallback:characters',
+    ]);
+  });
 });

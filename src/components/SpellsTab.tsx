@@ -119,8 +119,14 @@ export function SpellsTab({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="codex-card p-5 lg:col-span-7 grid grid-cols-3 gap-3 items-center">
           <div>
-            <label className="text-xs text-[var(--muted)] block mb-1">Casting Ability</label>
+            <label
+              htmlFor="spellcasting-ability"
+              className="text-xs text-[var(--muted)] block mb-1"
+            >
+              Casting Ability
+            </label>
             <select
+              id="spellcasting-ability"
               value={character.spellcasting.ability}
               onChange={(e) =>
                 updateSpellcasting({ ability: e.target.value as AbilityKey })

@@ -37,40 +37,57 @@ const STORE_TO_FALLBACK_KEY: Record<StoreName, string> = {
   rollHistory: LS_HISTORY,
 };
 
-function readFallbackArray<T>(kv: KeyValueStore, store: StoreName): T[] | null {
+export interface StorageServiceOptions {
+  onError?: (operation: string, error: unknown) => void;
+}
+
+function readFallbackArray<T>(
+  kv: KeyValueStore,
+  store: StoreName,
+  onError?: (operation: string, error: unknown) => void
+): T[] | null {
   try {
     const raw = kv.get(STORE_TO_FALLBACK_KEY[store]);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as T[]) : null;
-  } catch {
+  } catch (err) {
+    onError?.(`load-fallback:${store}`, err);
     return null;
   }
 }
 
-function writeFallbackArray<T>(kv: KeyValueStore, store: StoreName, items: T[]): void {
+function writeFallbackArray<T>(
+  kv: KeyValueStore,
+  store: StoreName,
+  items: T[],
+  onError?: (operation: string, error: unknown) => void
+): void {
   try {
     kv.set(STORE_TO_FALLBACK_KEY[store], JSON.stringify(items));
-  } catch {
-    // Storage quota exceeded or unavailable
+  } catch (err) {
+    onError?.(`save-fallback:${store}`, err);
   }
 }
 
 export function createStorageService(
   driver: PersistenceDriver | null,
-  kv: KeyValueStore
+  kv: KeyValueStore,
+  options?: StorageServiceOptions
 ): StorageService {
+  const onError = options?.onError;
+
   async function loadCollection<T>(store: StoreName): Promise<T[] | null> {
     if (driver) {
       try {
         const rows = await driver.readAll<T>(store);
         if (rows.length > 0) return rows;
         return null;
-      } catch {
-        // Fall through to KV fallback
+      } catch (err) {
+        onError?.(`load-driver:${store}`, err);
       }
     }
-    const fallback = readFallbackArray<T>(kv, store);
+    const fallback = readFallbackArray<T>(kv, store, onError);
     return fallback && fallback.length > 0 ? fallback : null;
   }
 
@@ -79,11 +96,11 @@ export function createStorageService(
       try {
         await driver.replaceAll(store, items);
         return;
-      } catch {
-        // Fall through to KV fallback
+      } catch (err) {
+        onError?.(`save-driver:${store}`, err);
       }
     }
-    writeFallbackArray(kv, store, items);
+    writeFallbackArray(kv, store, items, onError);
   }
 
   return {
@@ -98,11 +115,11 @@ export function createStorageService(
           const rows = await driver.readAll<{ key: string; items: DiceRollResult[] }>(STORE_HISTORY);
           const match = rows.find((r) => r.key === 'latest');
           return match?.items ?? [];
-        } catch {
-          // Fall through to KV fallback
+        } catch (err) {
+          onError?.('load-driver:rollHistory', err);
         }
       }
-      return readFallbackArray<DiceRollResult>(kv, STORE_HISTORY) ?? [];
+      return readFallbackArray<DiceRollResult>(kv, STORE_HISTORY, onError) ?? [];
     },
 
     async saveRollHistory(history: DiceRollResult[]): Promise<void> {
@@ -111,11 +128,11 @@ export function createStorageService(
         try {
           await driver.replaceAll(STORE_HISTORY, [{ key: 'latest', items: trimmed }]);
           return;
-        } catch {
-          // Fall through to KV fallback
+        } catch (err) {
+          onError?.('save-driver:rollHistory', err);
         }
       }
-      writeFallbackArray(kv, STORE_HISTORY, trimmed);
+      writeFallbackArray(kv, STORE_HISTORY, trimmed, onError);
     },
 
     getSavedTheme(): 'dark' | 'light' {
