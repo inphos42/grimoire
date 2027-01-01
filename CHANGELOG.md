@@ -3,6 +3,34 @@
 All notable changes to Grimoire are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2027-01-01
+
+### Added
+- Built-in offline **SRD 5.2 (2024 rules, CC-BY-4.0)** compendium (`src/data/srd2024.json`, 1,687 entries: 339 Spells, 963 Items with merged weapon/armor weights & GP costs, 331 Monsters with companion stat blocks, 24 Classes/Subclasses, 17 Feats, 9 Species, 4 Backgrounds), lazy-loaded as a separate Vite chunk (~277 KB gzip) and merged read-only in memory with `DEFAULT_COMPENDIUM` (`1,705` unique merged entries). Includes CC-BY-4.0 attribution and `scripts/build-srd-2024.mjs` generator.
+- **Library** compendium pagination (60 entries/page with **Show more**) and contextual filters for **Source** (`All Sources`, `SRD 5.2`, `Core 2024`, `Custom / Imported`), **Spell Level** (`Cantrip`–`9`), **Monster CR** (`0–1`, `2–4`, `5–10`, `11+`), and **Base Classes / Subclasses** with subclass tags.
+- **Find Missing Features** diff tool (`src/engine/featureDiff.ts`, `src/components/MissingFeaturesModal.tsx`) in both **Edit Profile** and **Combat → Features & Traits** to compare against the 2024 PHB catalog (including base-species fallback and subclass prefix matching) and Library Compendium, select missing traits/feats, and add matching limited-use resource trackers.
+- **Companions** tab (`src/components/CompanionsTab.tsx`, `src/engine/companions.ts`) with full mini-sheets, 2024 Ranger Beast scaling, direct spawning of all Compendium creatures (including Fight Club `<monster>` imports), pagination (60/page), and **Save to Compendium**.
+- **Guided Character Creator** wizard and interactive **Level-Up Picker** (`src/engine/creation.ts`, `src/data/catalog2024.ts`).
+- **Inventory Containers & Bags** (`src/engine/containers.ts`) supporting nested bags and `normal`, `weightless-contents` (Bag of Holding), and `stored` weight rules.
+- Per-character **Heroic Inspiration** stacks (1–3 max), Human Long Rest stacking, and **Spend Insp** reroll action on the Roll Result Banner.
+- **Remove All** player characters confirmation flow, enabled deletion of the last character, and persistent empty-roster state (`grimoire_roster_cleared`) with **Restore Starter** recovery.
+- Game Master 5e XML import support (`<pc>`), raw base64 portrait decoding, and large-file (`> 16 KB`) textarea bypass to prevent UI freezes.
+- Optional `onError` callback on `createStorageService` (`src/engine/storage.ts`) and user toast notifications when hydration or SRD chunk loading fails.
+
+### Changed
+- Hardened `src/components/Modal.tsx` with a shared `openModalStack` for topmost-only `Escape` handling, `Tab` focus trapping, focus restoration on close, and stacked body scroll locking.
+- Enlarged mobile touch targets (`>= 32 px`) across **Sheet** (Death Saves), **Combat** (Mastery triggers, resource pips), **Gear** (quantity `+/-`, Equipped/Attune), and **Library** (theme toggle, roster actions, Attach/Details).
+- Linked **Casting Ability** `<label>` and `<select>` via `htmlFor`/`id` in `src/components/SpellsTab.tsx`.
+- Expanded test suite to **91 unit & property-based tests** (`npm test`) and **19 Playwright E2E journeys** (`npm run test:e2e`).
+
+### Fixed
+- Fixed `vite.config.ts` rejecting proxied AI Studio preview `Host` headers with `403 Blocked request` by adding `server.allowedHosts: true as const`.
+- Moved `MissingFeaturesModal` outside `CharacterModal`'s `<Modal>` as a sibling and initialized selections only on open transitions so `Escape` closes only the inner dialog and edits are not wiped on re-render.
+- Kept read-only SRD 5.2 entries out of IndexedDB and stripped any legacy `srd-*` records during hydration.
+
+### Security
+- Tightened `isSafeImageUrl` (`src/engine/rules.ts`) to allow safe raster `data:image/*` URLs (via `SAFE_RASTER_DATA_URL_RE`) for decoded GM5 XML portraits while still blocking non-image/script URI schemes.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
