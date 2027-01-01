@@ -373,4 +373,45 @@ test.describe('Grimoire E2E user journeys', () => {
     await page.getByPlaceholder('Search compendium...').fill('Owl');
     await expect(page.getByText('Custom Companion').first()).toBeVisible();
   });
+
+  test('removes all player characters after confirmation, persists empty roster on reload, and restores starter', async ({
+    page,
+  }) => {
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'Remove All' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Remove All Characters?' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText('Aldric Thorne').first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Remove All' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove All Characters?' })
+      .getByRole('button', { name: 'Remove All Characters' })
+      .click();
+
+    await expect(page.getByText('No characters in your roster')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export JSON' })).toBeDisabled();
+
+    // Reloading must preserve the empty roster instead of resurrecting the starter hero
+    await page.reload();
+    await expect(page.getByText('No characters in your roster')).toBeVisible();
+    await expect(page.getByText('No active character')).toBeVisible();
+
+    // Visiting Sheet shows clean recovery card
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Sheet' }).click();
+    await expect(page.getByRole('heading', { name: 'No characters yet' })).toBeVisible();
+    await page.getByRole('button', { name: 'Restore Starter' }).click();
+    await expect(page.getByRole('heading', { name: 'Aldric Thorne' })).toBeVisible();
+
+    // Individual delete button on the last character must also be enabled and work
+    await page.getByLabel('Primary navigation').getByRole('button', { name: 'Library' }).click();
+    const deleteLastBtn = page.getByRole('button', { name: 'Delete Aldric Thorne' });
+    await expect(deleteLastBtn).toBeEnabled();
+    await deleteLastBtn.click();
+    await expect(page.getByText('No characters in your roster')).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('No characters in your roster')).toBeVisible();
+  });
 });

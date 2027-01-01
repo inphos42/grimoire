@@ -74,13 +74,14 @@ describe('characterService orchestration', () => {
     assert.equal(source.abilities.int, 10);
   });
 
-  it('prevents deleting the last character and reassigns activeId when deleting the active one', () => {
+  it('deletes the last character cleanly and reassigns activeId when deleting the active one', () => {
     const a = createEmptyCharacter({ id: 'a' });
     const b = createEmptyCharacter({ id: 'b' });
 
-    const blocked = deleteCharacterFromRoster([a], 'a', 'a');
-    assert.equal(blocked.deleted, false);
-    assert.equal(blocked.characters.length, 1);
+    const emptied = deleteCharacterFromRoster([a], 'a', 'a');
+    assert.equal(emptied.deleted, true);
+    assert.equal(emptied.characters.length, 0);
+    assert.equal(emptied.activeId, '');
 
     const removed = deleteCharacterFromRoster([a, b], 'a', 'a');
     assert.equal(removed.deleted, true);

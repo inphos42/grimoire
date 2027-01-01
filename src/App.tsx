@@ -37,6 +37,7 @@ import {
 } from './engine/characterService';
 import { rollD20Check, rollExpression } from './engine/dice';
 import {
+  getRosterCleared,
   getSavedActiveId,
   getSavedTheme,
   loadCharacters,
@@ -45,6 +46,7 @@ import {
   saveCharacters,
   saveCompendium,
   saveRollHistory,
+  setRosterCleared,
   setSavedActiveId,
   setSavedTheme,
 } from './engine/storage';
@@ -127,12 +129,17 @@ export default function App() {
         if (storedChars && storedChars.length > 0) {
           const normalized = storedChars.map(normalizeCharacter);
           setCharacters(normalized);
+          setRosterCleared(false);
           const savedId = getSavedActiveId();
           if (savedId && normalized.some((c) => c.id === savedId)) {
             setActiveId(savedId);
           } else {
             setActiveId(normalized[0].id);
           }
+        } else if (getRosterCleared()) {
+          setCharacters([]);
+          setActiveId('');
+          setActiveTab('library');
         }
         if (storedComp && storedComp.length > 0) {
           const defaultById = new Map(DEFAULT_COMPENDIUM.map((e) => [e.id, e]));
@@ -173,6 +180,7 @@ export default function App() {
     }
     saveCharactersTimerRef.current = window.setTimeout(() => {
       saveCharactersTimerRef.current = null;
+      setRosterCleared(latestCharactersRef.current.length === 0);
       void saveCharacters(latestCharactersRef.current);
     }, 250);
     return () => {
@@ -215,8 +223,8 @@ export default function App() {
     void saveRollHistory(rollHistory);
   }, [rollHistory, hydrated]);
 
-  const activeCharacter = useMemo(
-    () => characters.find((c) => c.id === activeId) ?? characters[0],
+  const activeCharacter = useMemo<Character | null>(
+    () => characters.find((c) => c.id === activeId) ?? characters[0] ?? null,
     [characters, activeId]
   );
 
@@ -235,19 +243,20 @@ export default function App() {
 
   const handleRollCheck = useCallback(
     (label: string, modifier: number) => {
-      const exh = applyExhaustionToRolls ? activeCharacter.exhaustion : 0;
+      const exh = applyExhaustionToRolls ? (activeCharacter?.exhaustion ?? 0) : 0;
       const res = rollD20Check(label, modifier, { mode: rollMode, exhaustion: exh });
       recordRoll(res);
     },
-    [activeCharacter.exhaustion, applyExhaustionToRolls, rollMode, recordRoll]
+    [activeCharacter?.exhaustion, applyExhaustionToRolls, rollMode, recordRoll]
   );
 
   const handleRollFormula = useCallback(
     (formula: string, label?: string) => {
       const isD20 = /(?:^|[^\d])1?d20(?![\d])/i.test(formula) && !/kh|kl/i.test(formula);
-      const exh = isD20 && applyExhaustionToRolls
-        ? getExhaustionD20Penalty(activeCharacter.exhaustion)
-        : 0;
+      const exh =
+        isD20 && applyExhaustionToRolls
+          ? getExhaustionD20Penalty(activeCharacter?.exhaustion ?? 0)
+          : 0;
       const res = rollExpression(formula, {
         label,
         mode: isD20 ? rollMode : 'normal',
@@ -255,7 +264,7 @@ export default function App() {
       });
       if (res) recordRoll(res);
     },
-    [activeCharacter.exhaustion, applyExhaustionToRolls, rollMode, recordRoll]
+    [activeCharacter?.exhaustion, applyExhaustionToRolls, rollMode, recordRoll]
   );
 
   const updateActiveCharacter = useCallback((updated: Character) => {
@@ -264,6 +273,7 @@ export default function App() {
 
   const handleSpendInspirationReroll = useCallback(
     (roll: DiceRollResult) => {
+      if (!activeCharacter) return;
       const current = getHeroicInspirationCount(activeCharacter);
       if (current <= 0) return;
       const formula = buildRerollFormula(roll);
@@ -301,15 +311,36 @@ export default function App() {
     notify(`Duplicated ${source.name}.`);
   };
 
+  const handleRemoveAllCharacters = () => {
+    if (saveCharactersTimerRef.current) {
+      window.clearTimeout(saveCharactersTimerRef.current);
+      saveCharactersTimerRef.current = null;
+    }
+    setRosterCleared(true);
+    setCharacters([]);
+    setActiveId('');
+    setActiveTab('library');
+    setRestModal(null);
+    setLevelUpState({ open: false });
+    setCharModal((m) => ({ ...m, open: false }));
+    void saveCharacters([]);
+    notify('All characters removed from roster.');
+  };
+
   const handleDeleteCharacter = (id: string) => {
     const result = deleteCharacterFromRoster(characters, activeId, id);
     if (!result.deleted) return;
+    if (result.characters.length === 0) {
+      handleRemoveAllCharacters();
+      return;
+    }
     setCharacters(result.characters);
     setActiveId(result.activeId);
     notify('Character removed from roster.');
   };
 
   const handleAttachEntry = (entry: CompendiumEntry) => {
+    if (!activeCharacter) return;
     const { character: next, attachedTo } = attachCompendiumEntry(activeCharacter, entry);
     if (attachedTo.length > 0) {
       updateActiveCharacter(next);
@@ -319,6 +350,7 @@ export default function App() {
 
   const handleImportConfirm = (preview: ImportPreview) => {
     const result = applyImportPreview(characters, compendium, activeId, preview);
+    if (preview.characters.length > 0) setRosterCleared(false);
     setCharacters(result.characters);
     setCompendium(result.compendium);
     setActiveId(result.activeId);
@@ -348,23 +380,36 @@ export default function App() {
           onClick={() => setActiveTab('library')}
           className="mx-3 mt-4 p-3 rounded-xl border border-[var(--border)] bg-[var(--elevated)]/60 hover:border-[var(--primary)] transition-colors flex items-center gap-3 text-left"
         >
-          <CharacterAvatar
-            name={activeCharacter.name}
-            portraitUrl={activeCharacter.portraitUrl}
-            sizeClass="w-10 h-10"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="font-medium text-sm text-[var(--text)] truncate">
-              {activeCharacter.name}
+          {activeCharacter ? (
+            <>
+              <CharacterAvatar
+                name={activeCharacter.name}
+                portraitUrl={activeCharacter.portraitUrl}
+                sizeClass="w-10 h-10"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-sm text-[var(--text)] truncate">
+                  {activeCharacter.name}
+                </div>
+                <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums truncate">
+                  Lvl {activeCharacter.level}{' '}
+                  {getCharacterClasses(activeCharacter)
+                    .map((c) => c.name)
+                    .join(' / ')}{' '}
+                  · HP {activeCharacter.hp.current}/{activeCharacter.hp.max}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="min-w-0 flex-1 py-0.5">
+              <div className="font-medium text-sm text-[var(--text)] truncate">
+                No active character
+              </div>
+              <div className="text-[11px] text-[var(--muted)] truncate">
+                Create or import in Library
+              </div>
             </div>
-            <div className="font-mono text-[11px] text-[var(--muted)] tabular-nums truncate">
-              Lvl {activeCharacter.level}{' '}
-              {getCharacterClasses(activeCharacter)
-                .map((c) => c.name)
-                .join(' / ')}{' '}
-              · HP {activeCharacter.hp.current}/{activeCharacter.hp.max}
-            </div>
-          </div>
+          )}
         </button>
 
         {/* Primary Nav */}
@@ -422,7 +467,48 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 pb-28 md:pb-12 max-w-6xl w-full mx-auto">
-        {activeTab === 'sheet' && (
+        {activeTab !== 'library' && !activeCharacter && (
+          <section className="codex-card p-8 text-center space-y-4 max-w-lg mx-auto mt-8">
+            <h1 className="font-display text-xl font-semibold text-[var(--text)]">
+              No characters yet
+            </h1>
+            <p className="text-sm text-[var(--muted)]">
+              Your character roster is empty. Create a new character, import one from the Library,
+              or restore the starter sheet.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setWizardOpen(true)}
+                className="codex-btn-primary px-4 py-2 text-xs font-medium"
+              >
+                New Character
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('library')}
+                className="codex-btn-ghost px-4 py-2 text-xs font-medium"
+              >
+                Open Library
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const starter = structuredClone(STARTER_CHARACTERS[0]);
+                  setRosterCleared(false);
+                  setCharacters([starter]);
+                  setActiveId(starter.id);
+                  setActiveTab('sheet');
+                  notify(`Restored ${starter.name}.`);
+                }}
+                className="codex-btn-ghost px-4 py-2 text-xs font-medium"
+              >
+                Restore Starter
+              </button>
+            </div>
+          </section>
+        )}
+        {activeTab === 'sheet' && activeCharacter && (
           <SheetTab
             character={activeCharacter}
             onChange={updateActiveCharacter}
@@ -432,7 +518,7 @@ export default function App() {
             onOpenRest={(type) => setRestModal(type)}
           />
         )}
-        {activeTab === 'combat' && (
+        {activeTab === 'combat' && activeCharacter && (
           <CombatTab
             character={activeCharacter}
             onChange={updateActiveCharacter}
@@ -440,7 +526,7 @@ export default function App() {
             onRollFormula={handleRollFormula}
           />
         )}
-        {activeTab === 'spells' && (
+        {activeTab === 'spells' && activeCharacter && (
           <SpellsTab
             character={activeCharacter}
             onChange={updateActiveCharacter}
@@ -448,14 +534,14 @@ export default function App() {
             onRollFormula={handleRollFormula}
           />
         )}
-        {activeTab === 'gear' && (
+        {activeTab === 'gear' && activeCharacter && (
           <GearTab
             character={activeCharacter}
             onChange={updateActiveCharacter}
             onNotify={notify}
           />
         )}
-        {activeTab === 'companions' && (
+        {activeTab === 'companions' && activeCharacter && (
           <CompanionsTab
             character={activeCharacter}
             compendium={compendium}
@@ -502,6 +588,7 @@ export default function App() {
             onCreateCharacter={() => setWizardOpen(true)}
             onDuplicateCharacter={handleDuplicateCharacter}
             onDeleteCharacter={handleDeleteCharacter}
+            onRemoveAllCharacters={handleRemoveAllCharacters}
             onAttachEntry={handleAttachEntry}
             onImportConfirm={handleImportConfirm}
             onNotify={notify}
@@ -540,7 +627,7 @@ export default function App() {
           setBannerRoll(null);
           setDiceTrayOpen(true);
         }}
-        heroicInspirationCount={getHeroicInspirationCount(activeCharacter)}
+        heroicInspirationCount={activeCharacter ? getHeroicInspirationCount(activeCharacter) : 0}
         onSpendInspirationReroll={handleSpendInspirationReroll}
       />
       <FloatingDiceButton onClick={() => setDiceTrayOpen(true)} />
@@ -549,7 +636,7 @@ export default function App() {
         onClose={() => setDiceTrayOpen(false)}
         mode={rollMode}
         onModeChange={setRollMode}
-        exhaustion={activeCharacter.exhaustion}
+        exhaustion={activeCharacter?.exhaustion ?? 0}
         applyExhaustion={applyExhaustionToRolls}
         onToggleExhaustion={() => setApplyExhaustionToRolls((v) => !v)}
         history={rollHistory}
@@ -566,70 +653,78 @@ export default function App() {
           setCharModal({ open: true, mode: 'create' });
         }}
         onCreate={(created) => {
+          setRosterCleared(false);
           setCharacters((prev) => [created, ...prev]);
           setActiveId(created.id);
           setActiveTab('sheet');
           notify(`Created ${created.name}.`);
         }}
       />
-      <LevelUpModal
-        open={levelUpState.open}
-        character={activeCharacter}
-        presetClasses={levelUpState.presetClasses}
-        onClose={() => setLevelUpState({ open: false })}
-        onApply={(updated, summary) => {
-          updateActiveCharacter(updated);
-          notify(summary);
-        }}
-      />
+      {activeCharacter && (
+        <LevelUpModal
+          open={levelUpState.open}
+          character={activeCharacter}
+          presetClasses={levelUpState.presetClasses}
+          onClose={() => setLevelUpState({ open: false })}
+          onApply={(updated, summary) => {
+            updateActiveCharacter(updated);
+            notify(summary);
+          }}
+        />
+      )}
       <CharacterModal
-        open={charModal.open}
+        open={charModal.open && (charModal.mode === 'create' || Boolean(activeCharacter))}
         mode={charModal.mode}
         initial={
-          charModal.mode === 'create'
+          charModal.mode === 'create' || !activeCharacter
             ? createEmptyCharacter({ name: 'New Adventurer' })
             : activeCharacter
         }
         onClose={() => setCharModal((m) => ({ ...m, open: false }))}
-        onSave={handleSaveCharacterModal}
+        onSave={(saved) => {
+          if (charModal.mode === 'create') setRosterCleared(false);
+          handleSaveCharacterModal(saved);
+        }}
         onSwitchToWizard={() => {
           setCharModal((m) => ({ ...m, open: false }));
           setWizardOpen(true);
         }}
         onOpenLevelUp={(nextClasses) => setLevelUpState({ open: true, presetClasses: nextClasses })}
       />
-      <RestModal
-        type={restModal}
-        character={activeCharacter}
-        onClose={() => setRestModal(null)}
-        onConfirmShortRest={(spent, healed, summary, spentByDie) => {
-          updateActiveCharacter(
-            applyShortRest(activeCharacter, spent, healed, undefined, spentByDie)
-          );
-          notify(summary);
-        }}
-        onConfirmLongRest={() => {
-          if (activeCharacter.hp.current <= 0) {
-            notify('Cannot take a Long Rest at 0 HP (2024 PHB requires at least 1 HP).');
-            return;
-          }
-          const prevInsp = getHeroicInspirationCount(activeCharacter);
-          const baseRested = applyLongRest(activeCharacter);
-          const { companions: healedCompanions, healedCount } =
-            applyCompanionsLongRest(baseRested);
-          const rested = { ...baseRested, companions: healedCompanions };
-          const nextInsp = getHeroicInspirationCount(rested);
-          updateActiveCharacter(rested);
-          const extras: string[] = [];
-          if (nextInsp > prevInsp) extras.push(`+1 Heroic Insp (${nextInsp})`);
-          if (healedCount > 0) extras.push(`${healedCount} companion(s) healed`);
-          notify(
-            extras.length > 0
-              ? `Long Rest complete: HP, Hit Dice, slots, resources restored · ${extras.join(' · ')}.`
-              : 'Long Rest complete: HP, all Hit Dice, slots, and resources restored.'
-          );
-        }}
-      />
+      {activeCharacter && (
+        <RestModal
+          type={restModal}
+          character={activeCharacter}
+          onClose={() => setRestModal(null)}
+          onConfirmShortRest={(spent, healed, summary, spentByDie) => {
+            updateActiveCharacter(
+              applyShortRest(activeCharacter, spent, healed, undefined, spentByDie)
+            );
+            notify(summary);
+          }}
+          onConfirmLongRest={() => {
+            if (activeCharacter.hp.current <= 0) {
+              notify('Cannot take a Long Rest at 0 HP (2024 PHB requires at least 1 HP).');
+              return;
+            }
+            const prevInsp = getHeroicInspirationCount(activeCharacter);
+            const baseRested = applyLongRest(activeCharacter);
+            const { companions: healedCompanions, healedCount } =
+              applyCompanionsLongRest(baseRested);
+            const rested = { ...baseRested, companions: healedCompanions };
+            const nextInsp = getHeroicInspirationCount(rested);
+            updateActiveCharacter(rested);
+            const extras: string[] = [];
+            if (nextInsp > prevInsp) extras.push(`+1 Heroic Insp (${nextInsp})`);
+            if (healedCount > 0) extras.push(`${healedCount} companion(s) healed`);
+            notify(
+              extras.length > 0
+                ? `Long Rest complete: HP, Hit Dice, slots, resources restored · ${extras.join(' · ')}.`
+                : 'Long Rest complete: HP, all Hit Dice, slots, and resources restored.'
+            );
+          }}
+        />
+      )}
 
       {/* Subtle Toast Notice */}
       {toast && (

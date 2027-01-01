@@ -87,14 +87,12 @@ export function deleteCharacterFromRoster(
   activeId: string,
   targetId: string
 ): { characters: Character[]; activeId: string; deleted: boolean } {
-  if (characters.length <= 1) {
-    return { characters, activeId, deleted: false };
-  }
   const remaining = characters.filter((c) => c.id !== targetId);
   if (remaining.length === characters.length) {
     return { characters, activeId, deleted: false };
   }
-  const nextActiveId = activeId === targetId ? remaining[0].id : activeId;
+  const nextActiveId =
+    remaining.length === 0 ? '' : activeId === targetId ? remaining[0].id : activeId;
   return { characters: remaining, activeId: nextActiveId, deleted: true };
 }
 

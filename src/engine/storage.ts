@@ -12,6 +12,7 @@ const LS_COMPENDIUM = 'grimoire_fallback_compendium';
 const LS_HISTORY = 'grimoire_fallback_history';
 const LS_THEME = 'grimoire_theme';
 const LS_ACTIVE_ID = 'grimoire_active_id';
+const LS_ROSTER_CLEARED = 'grimoire_roster_cleared';
 
 export const MAX_ROLL_HISTORY = 60;
 
@@ -26,6 +27,8 @@ export interface StorageService {
   setSavedTheme(theme: 'dark' | 'light'): void;
   getSavedActiveId(): string | null;
   setSavedActiveId(id: string): void;
+  getRosterCleared(): boolean;
+  setRosterCleared(cleared: boolean): void;
 }
 
 const STORE_TO_FALLBACK_KEY: Record<StoreName, string> = {
@@ -146,6 +149,22 @@ export function createStorageService(
         // Ignore unavailable storage
       }
     },
+
+    getRosterCleared(): boolean {
+      try {
+        return kv.get(LS_ROSTER_CLEARED) === '1';
+      } catch {
+        return false;
+      }
+    },
+
+    setRosterCleared(cleared: boolean): void {
+      try {
+        kv.set(LS_ROSTER_CLEARED, cleared ? '1' : '0');
+      } catch {
+        // Ignore unavailable storage
+      }
+    },
   };
 }
 
@@ -252,3 +271,5 @@ export const getSavedTheme = () => defaultStorage.getSavedTheme();
 export const setSavedTheme = (theme: 'dark' | 'light') => defaultStorage.setSavedTheme(theme);
 export const getSavedActiveId = () => defaultStorage.getSavedActiveId();
 export const setSavedActiveId = (id: string) => defaultStorage.setSavedActiveId(id);
+export const getRosterCleared = () => defaultStorage.getRosterCleared();
+export const setRosterCleared = (cleared: boolean) => defaultStorage.setRosterCleared(cleared);

@@ -76,5 +76,17 @@ describe('storage service (London-style port/adapter tests)', () => {
     assert.equal(storage.getSavedActiveId(), null);
     assert.doesNotThrow(() => storage.setSavedTheme('light'));
     assert.doesNotThrow(() => storage.setSavedActiveId('abc'));
+    assert.equal(storage.getRosterCleared(), false);
+    assert.doesNotThrow(() => storage.setRosterCleared(true));
+  });
+
+  it('persists rosterCleared flag so an emptied roster stays empty across reloads', () => {
+    const mockKv = createInMemoryKvStore();
+    const storage = createStorageService(null, mockKv.kv);
+    assert.equal(storage.getRosterCleared(), false);
+    storage.setRosterCleared(true);
+    assert.equal(storage.getRosterCleared(), true);
+    storage.setRosterCleared(false);
+    assert.equal(storage.getRosterCleared(), false);
   });
 });

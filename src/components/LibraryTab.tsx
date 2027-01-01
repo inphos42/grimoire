@@ -53,12 +53,13 @@ export function LibraryTab({
   onCreateCharacter,
   onDuplicateCharacter,
   onDeleteCharacter,
+  onRemoveAllCharacters,
   onAttachEntry,
   onImportConfirm,
   onNotify,
 }: {
   characters: Character[];
-  activeCharacter: Character;
+  activeCharacter: Character | null;
   compendium: CompendiumEntry[];
   theme: 'dark' | 'light';
   onToggleTheme: (next: 'dark' | 'light') => void;
@@ -66,6 +67,7 @@ export function LibraryTab({
   onCreateCharacter: () => void;
   onDuplicateCharacter: (char: Character) => void;
   onDeleteCharacter: (id: string) => void;
+  onRemoveAllCharacters: () => void;
   onAttachEntry: (entry: CompendiumEntry) => void;
   onImportConfirm: (preview: ImportPreview) => void;
   onNotify: (msg: string) => void;
@@ -73,6 +75,7 @@ export function LibraryTab({
   const [compSearch, setCompSearch] = useState('');
   const [compCategory, setCompCategory] = useState<CompendiumCategory | 'All'>('All');
   const [inspectEntry, setInspectEntry] = useState<CompendiumEntry | null>(null);
+  const [confirmRemoveAllOpen, setConfirmRemoveAllOpen] = useState(false);
 
   const [importText, setImportText] = useState('');
   const [loadedFileInfo, setLoadedFileInfo] = useState<{ name: string; sizeBytes: number } | null>(
@@ -132,6 +135,7 @@ export function LibraryTab({
   };
 
   const handleExportXml = () => {
+    if (!activeCharacter) return;
     const xml = exportFightClubXml(activeCharacter);
     const slug = activeCharacter.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'character';
     downloadTextFile(`${slug}.xml`, xml, 'application/xml');
@@ -139,6 +143,7 @@ export function LibraryTab({
   };
 
   const handleExportJson = () => {
+    if (!activeCharacter) return;
     const json = exportCharacterCraftJson(activeCharacter);
     const slug = activeCharacter.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'character';
     downloadTextFile(`${slug}.json`, json, 'application/json');
@@ -184,6 +189,15 @@ export function LibraryTab({
               </button>
             </div>
 
+            {characters.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmRemoveAllOpen(true)}
+                className="codex-btn-ghost px-3 py-2 text-xs text-[var(--crimson)] hover:border-[var(--crimson)] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Remove All
+              </button>
+            )}
             <button
               type="button"
               onClick={onCreateCharacter}
@@ -194,9 +208,19 @@ export function LibraryTab({
           </div>
         </div>
 
+        {characters.length === 0 ? (
+          <div className="codex-elevated p-6 text-center space-y-2">
+            <p className="font-display text-base font-semibold text-[var(--text)]">
+              No characters in your roster
+            </p>
+            <p className="text-xs text-[var(--muted)]">
+              Create a new character or import an XML / JSON sheet below to get started.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {characters.map((char) => {
-            const isActive = char.id === activeCharacter.id;
+            const isActive = activeCharacter?.id === char.id;
             return (
               <div
                 key={char.id}
@@ -256,9 +280,8 @@ export function LibraryTab({
                     <button
                       type="button"
                       aria-label={`Delete ${char.name}`}
-                      disabled={characters.length <= 1}
                       onClick={() => onDeleteCharacter(char.id)}
-                      className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-md text-[var(--muted)] hover:text-[var(--crimson)] disabled:opacity-30"
+                      className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-md text-[var(--muted)] hover:text-[var(--crimson)]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -268,6 +291,7 @@ export function LibraryTab({
             );
           })}
         </div>
+        )}
       </section>
 
       {/* Compendium */}
@@ -278,7 +302,9 @@ export function LibraryTab({
               Compendium ({compendium.length})
             </h2>
             <p className="text-xs text-[var(--muted)] mt-0.5">
-              Attach spells, weapons, magic items, or feats directly to {activeCharacter.name}.
+              {activeCharacter
+                ? `Attach spells, weapons, magic items, feats, or creatures directly to ${activeCharacter.name}.`
+                : 'Create or import a character to attach compendium entries.'}
             </p>
           </div>
           <div className="relative w-full sm:w-64">
@@ -343,7 +369,7 @@ export function LibraryTab({
                     <p className="text-xs text-[var(--muted)] mt-1 line-clamp-2">{entry.summary}</p>
                   </button>
                   <div className="flex items-center gap-2 shrink-0">
-                    {canAttach && (
+                    {canAttach && activeCharacter && (
                       <button
                         type="button"
                         onClick={() => onAttachEntry(entry)}
@@ -383,15 +409,17 @@ export function LibraryTab({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={!activeCharacter}
               onClick={handleExportXml}
-              className="codex-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="codex-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" /> Export XML
             </button>
             <button
               type="button"
+              disabled={!activeCharacter}
               onClick={handleExportJson}
-              className="codex-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="codex-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
             >
               <Download className="w-3.5 h-3.5" /> Export JSON
             </button>
@@ -595,22 +623,23 @@ export function LibraryTab({
               >
                 Close
               </button>
-              {(inspectEntry.spellData ||
-                inspectEntry.itemData ||
-                inspectEntry.featureData ||
-                inspectEntry.attackData ||
-                isCompendiumCreatureEntry(inspectEntry)) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAttachEntry(inspectEntry);
-                    setInspectEntry(null);
-                  }}
-                  className="codex-btn-primary px-4 py-2 text-sm"
-                >
-                  Attach to {activeCharacter.name}
-                </button>
-              )}
+              {activeCharacter &&
+                (inspectEntry.spellData ||
+                  inspectEntry.itemData ||
+                  inspectEntry.featureData ||
+                  inspectEntry.attackData ||
+                  isCompendiumCreatureEntry(inspectEntry)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAttachEntry(inspectEntry);
+                      setInspectEntry(null);
+                    }}
+                    className="codex-btn-primary px-4 py-2 text-sm"
+                  >
+                    Attach to {activeCharacter.name}
+                  </button>
+                )}
             </>
           }
         >
@@ -629,6 +658,43 @@ export function LibraryTab({
           </div>
         </Modal>
       )}
+
+      {/* Confirm Remove All Characters Modal */}
+      <Modal
+        open={confirmRemoveAllOpen}
+        onClose={() => setConfirmRemoveAllOpen(false)}
+        title="Remove All Characters?"
+        subtitle="Clears your local character roster"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setConfirmRemoveAllOpen(false)}
+              className="codex-btn-ghost px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmRemoveAllOpen(false);
+                onRemoveAllCharacters();
+              }}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-[var(--crimson)] text-white hover:opacity-90 transition-opacity"
+            >
+              Remove All Characters
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--muted)] leading-relaxed">
+          This removes all{' '}
+          <strong className="text-[var(--text)]">{characters.length} character(s)</strong> from
+          local browser storage. Your Library Compendium and dice history stay untouched. Export
+          JSON first if you want a backup.
+        </p>
+      </Modal>
     </div>
   );
 }
