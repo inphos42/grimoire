@@ -5,7 +5,7 @@ export const STARTER_CHARACTERS: Character[] = [
   createEmptyCharacter({
     id: 'starter-aldric',
     name: 'Aldric Thorne',
-    portraitUrl: '/src/assets/images/portrait_aldric_1798141195175.jpg',
+    portraitUrl: `${import.meta.env.BASE_URL}src/assets/images/portrait_aldric_1798141195175.jpg`,
     species: 'Human',
     className: 'Fighter',
     subclass: 'Battle Master',
@@ -250,7 +250,7 @@ export const STARTER_CHARACTERS: Character[] = [
   createEmptyCharacter({
     id: 'starter-lyra',
     name: 'Lyra Vaelen',
-    portraitUrl: '/src/assets/images/portrait_lyra_1798141194889.jpg',
+    portraitUrl: `${import.meta.env.BASE_URL}src/assets/images/portrait_lyra_1798141194889.jpg`,
     species: 'High Elf',
     className: 'Wizard',
     subclass: 'Evoker',
@@ -591,7 +591,7 @@ export const STARTER_CHARACTERS: Character[] = [
   createEmptyCharacter({
     id: 'starter-torin',
     name: 'Torin Ashveil',
-    portraitUrl: '/src/assets/images/portrait_torin_1798141195029.jpg',
+    portraitUrl: `${import.meta.env.BASE_URL}src/assets/images/portrait_torin_1798141195029.jpg`,
     species: 'Tiefling',
     className: 'Warlock',
     subclass: 'Fiend Patron',

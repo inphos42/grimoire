@@ -27,9 +27,9 @@ import { CharacterAvatar } from './GrimoireCrest';
 import { MissingFeaturesModal } from './MissingFeaturesModal';
 
 const PORTRAIT_PRESETS = [
-  { label: 'Aldric', url: '/src/assets/images/portrait_aldric_1798141195175.jpg' },
-  { label: 'Lyra', url: '/src/assets/images/portrait_lyra_1798141194889.jpg' },
-  { label: 'Torin', url: '/src/assets/images/portrait_torin_1798141195029.jpg' },
+  { label: 'Aldric', url: `${import.meta.env.BASE_URL}src/assets/images/portrait_aldric_1798141195175.jpg` },
+  { label: 'Lyra', url: `${import.meta.env.BASE_URL}src/assets/images/portrait_lyra_1798141194889.jpg` },
+  { label: 'Torin', url: `${import.meta.env.BASE_URL}src/assets/images/portrait_torin_1798141195029.jpg` },
 ];
 
 export function CharacterModal({

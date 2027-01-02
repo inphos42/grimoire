@@ -28,6 +28,12 @@
 | `npm run test:e2e` | Run Playwright E2E browser tests (`e2e/grimoire.spec.ts`) |
 | `npm run clean` | Remove `dist` and `server.js` |
 
+## Deploying to GitHub Pages
+
+The `Deploy to GitHub Pages` workflow builds and publishes the app whenever changes are pushed to `main`. To enable it, open **Settings → Pages** in the repository and select **GitHub Actions** as the build and deployment source. After the workflow succeeds, the app is available at <https://inphos42.github.io/grimoire/>.
+
+The app stores character data in each visitor's browser; GitHub Pages does not provide shared accounts or cloud sync.
+
 ## Testing & Architecture
 
 The core engine (`src/engine/`) follows Hexagonal Architecture with explicit ports in `src/engine/ports.ts` (`Clock`, `IdGenerator`, `RandomSource`, `XmlParser`, `PersistenceDriver`, `KeyValueStore`). Tests in `tests/` use Node's built-in `node:test` runner with:
